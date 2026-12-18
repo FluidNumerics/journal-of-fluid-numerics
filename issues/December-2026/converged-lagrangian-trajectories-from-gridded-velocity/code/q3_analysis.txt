@@ -1,0 +1,110 @@
+=== per (h, interpolant): floor, reference radial drift, divergence, ln J
+   h interp | eI RMS [m] radial [m] | div/w0 RMS       max | lnJ(T) RMS  max|lnJ|
+   1 rt0    |      3e+03       3.32 |   8.08e-16  3.07e-15 |   1.45e-16  8.71e-16
+   1 comp3  |        243      0.505 |   1.33e-05  2.52e-05 |   3.70e-05  2.10e-04
+   1 psi3   |      0.225   0.000256 |   5.31e-11  1.03e-10 |   1.48e-10  8.41e-10
+   1 psi5   |   3.09e-05   3.61e-08 |   5.31e-11  1.03e-10 |   1.48e-10  8.41e-10
+   2 rt0    |   6.74e+03       11.1 |   3.68e-16  1.54e-15 |   8.63e-17  4.10e-16
+   2 comp3  |        973       2.02 |   5.31e-05  1.02e-04 |   1.48e-04  8.41e-04
+   2 psi3   |        2.5    0.00387 |   5.32e-11  1.05e-10 |   1.48e-10  8.41e-10
+   2 psi5   |    0.00138   2.29e-06 |   5.31e-11  1.05e-10 |   1.48e-10  8.41e-10
+   4 rt0    |   1.64e+04       49.3 |   1.82e-16  5.59e-16 |   7.26e-17  3.81e-16
+   4 comp3  |   3.89e+03       8.08 |   2.12e-04  4.12e-04 |   5.90e-04  3.36e-03
+   4 psi3   |       33.7      0.067 |   5.35e-11  1.10e-10 |   1.48e-10  8.42e-10
+   4 psi5   |     0.0795   0.000163 |   5.31e-11  1.02e-10 |   1.48e-10  8.41e-10
+
+=== distance between references (RMS m), and to the A-grid point-value cubic B-spline is not comparable
+h=1 km: comp3-rt0 2.96e+03  comp3-psi3 243  comp3-psi5 243  psi3-rt0 3e+03  psi3-psi5 0.225  psi5-rt0 3e+03
+h=2 km: comp3-rt0 6.54e+03  comp3-psi3 973  comp3-psi5 973  psi3-rt0 6.74e+03  psi3-psi5 2.5  psi5-rt0 6.74e+03
+h=4 km: comp3-rt0 1.51e+04  comp3-psi3 3.88e+03  comp3-psi5 3.89e+03  psi3-rt0 1.64e+04  psi3-psi5 33.6  psi5-rt0 1.64e+04
+
+=== RMS eT [m] vs dt, RK4/RK2 ratio
+h=1 km rt0    15s:1.9e+02/1.4e+02  30s:3.8e+02/2.5e+02  60s:7.4e+02/5.1e+02  120s:1.7e+03/9.7e+02  240s:2.7e+03/1.9e+03  480s:5.6e+03/3.7e+03  960s:9.9e+03/6.5e+03  1920s:1.8e+04/1.3e+04  3840s:2.7e+04/1.6e+04
+h=1 km comp3  15s:0.14/3.1e-07  30s:0.56/3.1e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.075  1920s:4.6e+03/3.4  3840s:2.4e+04/1.3e+02
+h=1 km psi3   15s:0.14/1.6e-06  30s:0.56/1.7e-05  60s:2.1/0.0001  120s:7.9/0.0006  240s:27/0.0024  480s:78/0.025  960s:4.2e+02/0.32  1920s:4.6e+03/3.5  3840s:2.4e+04/1.3e+02
+h=1 km psi5   15s:0.14/2.9e-07  30s:0.56/3e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.075  1920s:4.6e+03/3.4  3840s:2.4e+04/1.3e+02
+h=2 km rt0    15s:2.9e+02/1.9e+02  30s:5.8e+02/4.2e+02  60s:9.4e+02/9.1e+02  120s:2.2e+03/1.9e+03  240s:5e+03/3.2e+03  480s:8.8e+03/5.9e+03  960s:1.5e+04/1e+04  1920s:2.4e+04/1.8e+04  3840s:3.1e+04/2.4e+04
+h=2 km comp3  15s:0.14/2.7e-07  30s:0.55/2.8e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.075  1920s:4.6e+03/3.4  3840s:2.4e+04/1.3e+02
+h=2 km psi3   15s:0.14/3e-06  30s:0.56/1.9e-05  60s:2.1/0.00014  120s:7.9/0.0013  240s:27/0.005  480s:78/0.028  960s:4.2e+02/0.3  1920s:4.6e+03/4.3  3840s:2.4e+04/1.3e+02
+h=2 km psi5   15s:0.14/3e-07  30s:0.56/3e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.075  1920s:4.6e+03/3.4  3840s:2.4e+04/1.3e+02
+h=4 km rt0    15s:4.7e+02/3.7e+02  30s:1.1e+03/8.1e+02  60s:1.8e+03/1.5e+03  120s:3.5e+03/2.5e+03  240s:6.5e+03/5.2e+03  480s:1.3e+04/1e+04  960s:1.9e+04/1.6e+04  1920s:3.1e+04/2.3e+04  3840s:3.9e+04/3.2e+04
+h=4 km comp3  15s:0.14/3e-07  30s:0.55/3e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.074  1920s:4.6e+03/3.3  3840s:2.4e+04/1.3e+02
+h=4 km psi3   15s:0.14/3.7e-06  30s:0.56/5.6e-05  60s:2.1/0.00041  120s:7.9/0.0013  240s:27/0.011  480s:78/0.14  960s:4.2e+02/0.54  1920s:4.6e+03/4.3  3840s:2.4e+04/1.4e+02
+h=4 km psi5   15s:0.14/2.7e-07  30s:0.56/2.9e-07  60s:2.1/1.9e-06  120s:7.9/2.8e-05  240s:27/0.00039  480s:78/0.0045  960s:4.2e+02/0.075  1920s:4.6e+03/3.4  3840s:2.4e+04/1.3e+02
+
+=== least-squares observed order (dt 15 s - 8 min; 1-16 min where the predicted order is 4)
+h=1 km: rt0-RK2 0.98 (pred 1)  rt0-RK4 0.96 (pred 1)  comp3-RK2 1.83 (pred 2)  comp3-RK4 3.79 (pred 4)  psi3-RK2 1.83 (pred 2)  psi3-RK4 2.68 (pred 3)  psi5-RK2 1.83 (pred 2)  psi5-RK4 3.78 (pred 4)
+h=2 km: rt0-RK2 1.00 (pred 1)  rt0-RK4 0.98 (pred 1)  comp3-RK2 1.83 (pred 2)  comp3-RK4 3.79 (pred 4)  psi3-RK2 1.83 (pred 2)  psi3-RK4 2.66 (pred 3)  psi5-RK2 1.83 (pred 2)  psi5-RK4 3.79 (pred 4)
+h=4 km: rt0-RK2 0.93 (pred 1)  rt0-RK4 0.93 (pred 1)  comp3-RK2 1.84 (pred 2)  comp3-RK4 3.78 (pred 4)  psi3-RK2 1.83 (pred 2)  psi3-RK4 2.86 (pred 3)  psi5-RK2 1.83 (pred 2)  psi5-RK4 3.79 (pred 4)
+
+=== evaluations per particle to reach RMS eT <= tol
+tol = 1000.0 m
+  h=1km rt0    RK2   6.72e+04  RK4   8.36e+04  RK4/RK2  1.25
+  h=1km comp3  RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=1km psi3   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=1km psi5   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=2km rt0    RK2   8.19e+04  RK4   1.57e+05  RK4/RK2  1.92
+  h=2km comp3  RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=2km psi3   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=2km psi5   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=4km rt0    RK2   1.86e+05  RK4   2.75e+05  RK4/RK2  1.48
+  h=4km comp3  RK2    4.2e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=4km psi3   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+  h=4km psi5   RK2   4.21e+03  RK4    2.7e+03  RK4/RK2  0.64
+tol = 100.0 m
+  h=1km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=1km comp3  RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+  h=1km psi3   RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+  h=1km psi5   RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+  h=2km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=2km comp3  RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+  h=2km psi3   RK2   9.77e+03  RK4   2.86e+03  RK4/RK2  0.29
+  h=2km psi5   RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+  h=4km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=4km comp3  RK2   9.75e+03  RK4   2.84e+03  RK4/RK2  0.29
+  h=4km psi3   RK2   9.77e+03  RK4   2.88e+03  RK4/RK2  0.29
+  h=4km psi5   RK2   9.77e+03  RK4   2.85e+03  RK4/RK2  0.29
+tol = 10.0 m
+  h=1km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=1km comp3  RK2   3.77e+04  RK4    4.4e+03  RK4/RK2  0.12
+  h=1km psi3   RK2   3.77e+04  RK4   4.42e+03  RK4/RK2  0.12
+  h=1km psi5   RK2   3.77e+04  RK4    4.4e+03  RK4/RK2  0.12
+  h=2km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=2km comp3  RK2   3.77e+04  RK4    4.4e+03  RK4/RK2  0.12
+  h=2km psi3   RK2   3.78e+04  RK4   4.55e+03  RK4/RK2  0.12
+  h=2km psi5   RK2   3.77e+04  RK4    4.4e+03  RK4/RK2  0.12
+  h=4km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=4km comp3  RK2   3.76e+04  RK4   4.39e+03  RK4/RK2  0.12
+  h=4km psi3   RK2   3.77e+04  RK4   4.56e+03  RK4/RK2  0.12
+  h=4km psi5   RK2   3.77e+04  RK4    4.4e+03  RK4/RK2  0.12
+tol = 1.0 m
+  h=1km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=1km comp3  RK2   1.28e+05  RK4   6.74e+03  RK4/RK2  0.05
+  h=1km psi3   RK2   1.28e+05  RK4   7.76e+03  RK4/RK2  0.06
+  h=1km psi5   RK2   1.28e+05  RK4   6.74e+03  RK4/RK2  0.05
+  h=2km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=2km comp3  RK2   1.28e+05  RK4   6.73e+03  RK4/RK2  0.05
+  h=2km psi3   RK2   1.28e+05  RK4    7.9e+03  RK4/RK2  0.06
+  h=2km psi5   RK2   1.28e+05  RK4   6.74e+03  RK4/RK2  0.05
+  h=4km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=4km comp3  RK2   1.27e+05  RK4   6.72e+03  RK4/RK2  0.05
+  h=4km psi3   RK2   1.28e+05  RK4   8.79e+03  RK4/RK2  0.07
+  h=4km psi5   RK2   1.28e+05  RK4   6.74e+03  RK4/RK2  0.05
+tol = 0.1 m
+  h=1km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=1km comp3  RK2        nan  RK4   1.03e+04  RK4/RK2   nan
+  h=1km psi3   RK2        nan  RK4   1.48e+04  RK4/RK2   nan
+  h=1km psi5   RK2        nan  RK4   1.03e+04  RK4/RK2   nan
+  h=2km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=2km comp3  RK2        nan  RK4   1.02e+04  RK4/RK2   nan
+  h=2km psi3   RK2        nan  RK4   1.49e+04  RK4/RK2   nan
+  h=2km psi5   RK2        nan  RK4   1.03e+04  RK4/RK2   nan
+  h=4km rt0    RK2        nan  RK4        nan  RK4/RK2   nan
+  h=4km comp3  RK2        nan  RK4   1.02e+04  RK4/RK2   nan
+  h=4km psi3   RK2        nan  RK4   2.35e+04  RK4/RK2   nan
+  h=4km psi5   RK2        nan  RK4   1.03e+04  RK4/RK2   nan
+
+=== wall time of the RK4 reference run [s] (same 256 particles, 691200 steps)
+h=1 km rt0 349  comp3 517  psi3 1185  psi5 1364
+h=2 km rt0 351  comp3 502  psi3 677  psi5 845
+h=4 km rt0 346  comp3 492  psi3 525  psi5 699
