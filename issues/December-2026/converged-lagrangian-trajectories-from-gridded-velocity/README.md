@@ -33,6 +33,7 @@ The note shows the following.
 | `paper/fig_rk2_rk4_space.pdf`, `paper/fig_q3.pdf` | Figures, produced by `code/analyze_rk2_rk4.py` and `code/analyze_q3.py` |
 | `code/` | Every script that produces a number in the note, the raw results (`*.json`) and the printed analyses (`*_analysis.txt`) |
 | `code/environment/` | Full package lists of the two Python environments used |
+| `supplemental_materials/handwritten-derivation-notes.pdf` | Scanned handwritten notes (6 pages) sketching the interpolation and time-integration error derivations that §2.1 and §2.4 follow |
 
 ### Scripts and what they produce
 
