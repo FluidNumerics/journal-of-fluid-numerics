@@ -45,6 +45,7 @@ The note shows the following.
 | `transfer_functions.py` | Leading amplitude, phase and area coefficients in Table `tab:integrators` (exact rational arithmetic) | Theory: transfer functions |
 | `run_rk2_rk4.py` → `rk2_rk4_results*.json`; `analyze_rk2_rk4.py` → `rk2_rk4_analysis.txt`, `fig_rk2_rk4_space.pdf` | RK2 vs RK4 on four interpolants, Q1 and Q2 | Results: RK2 vs RK4, Q1, Q2 |
 | `run_rk2_rk4_parcels.py`, `run_rk2_rk4_parcels_cgrid.py` → `rk2_rk4_parcels*_res1000.json` | Same comparison through Parcels' own kernels and interpolators | Results: through Parcels |
+| `run_courant.py` → `courant_results.json`; `analyze_courant.py` → `courant_analysis.txt` | Which length sets the step size: grid spacing, stencil width or eddy size | Results: what sets the step size |
 | `run_q3.py` → `q3_results.json`; `analyze_q3.py` → `q3_analysis.txt`, `fig_q3.pdf` | Smooth divergence-free interpolants | Results: Q3 |
 | `run_volume.py` → `volume_results.json`, `volume_rt0_small_dt.json`; `analyze_volume.py` → `volume_analysis.txt` | Area loss: interpolant vs integrator, and implicit-midpoint trajectory accuracy | Results: Q4 |
 | `run_interp.py` → `interp_results_*.json` | Interpolation floor against time-step error | Results: interpolation error |
@@ -75,10 +76,10 @@ Both environments are [pixi](https://pixi.sh) environments built from the Parcel
 
 | System | Hardware | OS | Used for |
 |---|---|---|---|
-| Fluid Numerics **Galapagos** cluster, Slurm partition `cpu`, node `luna` | 2 × Intel Xeon E5-2650 v4 @ 2.20 GHz (24 cores, 48 threads), 128 GB RAM | Ubuntu 24.04.4 container on a Rocky Linux 9.8 host (kernel 5.14) | All trajectory runs for RK2 vs RK4, Q3 and Q4: `rk2_rk4_results*.json`, `rk2_rk4_parcels*.json` (2026-12-04), `q3_results.json` and `volume_results.json`, `volume_rt0_small_dt.json` (2026-12-17/18) |
+| Fluid Numerics **Galapagos** cluster, Slurm partition `cpu`, node `luna` | 2 × Intel Xeon E5-2650 v4 @ 2.20 GHz (24 cores, 48 threads), 128 GB RAM | Ubuntu 24.04.4 container on a Rocky Linux 9.8 host (kernel 5.14) | All trajectory runs for RK2 vs RK4, Q3 and Q4: `rk2_rk4_results*.json`, `rk2_rk4_parcels*.json` (2026-12-04), `q3_results.json` and `volume_results.json`, `volume_rt0_small_dt.json` (2026-12-17/18), `courant_results.json` (2026-12-18, 18 workers) |
 | Workstation | Intel Core i5-1235U (10 cores, 12 threads), 38 GB RAM | Rocky Linux 9.8 | `interp_results_*.json` and `spatial_estimate_*.json` (before 2026-11-28), all analysis scripts, figures, `transfer_functions.py`, and the LaTeX build |
 
-Runs are single-threaded per task (`OMP_NUM_THREADS=1`), parallelized over tasks with `multiprocessing`: 22–46 workers on `luna`.
+Runs are single-threaded per task (`OMP_NUM_THREADS=1`), parallelized over tasks with `multiprocessing`: 18–46 workers on `luna`.
 
 ## Known gaps in reproducibility
 

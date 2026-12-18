@@ -34,7 +34,7 @@
 
 \title{\bf Converged Lagrangian Trajectories from Gridded Velocity:\\
 Choosing an Interpolant and a Time Integrator}
-\author{Joseph Schoonover$^{1}$, Wyatt Sieminski$^{1}$, Erik van Sebille$^{2}$,
+\author{Joseph Schoonover$^{1}$, Wyatt Sieminski$^{1}$,\\ Erik van Sebille$^{2}$,
 Daniel Lizarbe$^{3}$, and Willi Rath$^{3}$\\[4pt]
 \small $^{1}$Fluid Numerics LLC, Hickory, North Carolina, USA\\
 \small $^{2}$Utrecht University, Utrecht, the Netherlands\\
@@ -227,87 +227,147 @@ a summary of how the integrator and the interpolant each influence the size
 of the truncation error at a given time step, in addition to the rate at
 which it converges.
 
-\paragraph{Consistency and order.} Write $\vF = \Ih\vu$, so that the
-trajectory equation is $\vY' = \vF(\vY)$. A one-step method
-\eqref{eq:onestep} is started from the exact solution at $t_n$, $\vY^n =
-\vY(t_n)$, and the error it makes in that single step is the local truncation
-error
+\paragraph{Local truncation error.} Write $\vF = \Ih\vu$, so that the
+trajectory equation is $\vY' = \vF(\vY)$, and write any one-step method
+\eqref{eq:onestep} as
 \begin{equation}
-  \tau_{n+1} = \vY(t_{n+1}) - \Psi_{\Delta t}\!\left(\vY(t_n)\right).
+  \vY^{n+1} = \vY^n + \Delta t\,\Phi\!\left(\vY^n;\Delta t\right),
+  \label{eq:increment}
+\end{equation}
+where $\Phi$ is the velocity the method actually uses over the step. For
+explicit Euler $\Phi = \vF(\vY^n)$; for \code{AdvectionRK2} (explicit
+midpoint) $\Phi = \vF\big(\vY^n + \tfrac12\Delta t\,\vF(\vY^n)\big)$; for
+\code{AdvectionRK4} it is a weighted average of four velocity samples. The
+local truncation error is the error the method makes in a single step started
+from the exact solution,
+\begin{equation}
+  \tau_{n+1} = \vY(t_{n+1}) - \vY(t_n) - \Delta t\,\Phi\big(\vY(t_n);\Delta t\big).
   \label{eq:lte-def}
 \end{equation}
-It is distinct from the global error $\eT(t_n) = \vY(t_n) - \vY^n$ of
-\eqref{eq:eT}, in which $\vY^n$ is reached by $n$ steps of the method and so
-carries every earlier step's error. To estimate $\tau$, expand both terms in
-powers of $\Delta t$. The exact solution satisfies $\vY' = \vF$,
-$\vY'' = \vF'\vF$, $\vY''' = \vF''(\vF,\vF) + \vF'\vF'\vF$, and so on, where
-$\vF'$ is the Jacobian of $\vF$ and $\vF''$ its second derivative. Each term
-in $\vY^{(q)}$ is an \emph{elementary differential}, a product of derivatives
-of $\vF$ of total order $q-1$. Hence
+It differs from the global error $\eT(t_n) = \vY(t_n) - \vY^n$ of
+\eqref{eq:eT}, in which $\vY^n$ is reached by $n$ steps and so carries every
+earlier step's error.
+
+To estimate $\tau$, we expand both parts of \eqref{eq:lte-def} in powers of
+$\Delta t$. Integrating the trajectory equation over one step gives
+$\vY(t_{n+1}) - \vY(t_n) = \int_{t_n}^{t_{n+1}} \mathbf{f}(t)\,dt$, where
+$\mathbf{f}(t) = \vF(\vY(t))$ is the velocity seen by the particle. Expanding
+$\mathbf{f}$ in a Taylor series about $t_n$ and integrating term by term,
 \begin{equation}
-  \vY(t_{n+1}) = \vY + \Delta t\,\vF + \tfrac{\Delta t^2}{2}\vF'\vF
-  + \tfrac{\Delta t^3}{6}\left[\vF''(\vF,\vF) + \vF'\vF'\vF\right] + \cdots,
+  \int_{t_n}^{t_{n+1}} \mathbf{f}\,dt
+  = \sum_{j=0}^{p-1} \frac{\Delta t^{j+1}}{(j+1)!}\,\mathbf{f}^{(j)}(t_n) + R_p,
+  \qquad
+  |R_p| \le \frac{\Delta t^{p+1}}{(p+1)!}\max_{[t_n,t_{n+1}]}\big|\mathbf{f}^{(p)}\big| .
   \label{eq:exact-taylor}
 \end{equation}
-with everything on the right evaluated at $\vY(t_n)$. An $s$-stage
-Runge--Kutta method with coefficients $(a_{ij}, b_i, c_i)$ computes stages
-$\mathbf{k}_i = \vF\big(\vY^n + \Delta t\sum_j a_{ij}\mathbf{k}_j\big)$ and
-sets $\vY^{n+1} = \vY^n + \Delta t\sum_i b_i\mathbf{k}_i$. Expanding each
-stage about $\vY^n$ gives a series with the same elementary differentials,
-\begin{multline}
-  \Psi_{\Delta t}(\vY) = \vY + \Delta t\Big(\sum_i b_i\Big)\vF
-  + \Delta t^2\Big(\sum_i b_ic_i\Big)\vF'\vF \\
-  + \Delta t^3\Big[\tfrac12\sum_i b_ic_i^2\,\vF''(\vF,\vF)
-  + \sum_{i,j} b_ia_{ij}c_j\,\vF'\vF'\vF\Big] + \cdots,
-  \label{eq:rk-taylor}
-\end{multline}
-with $c_i = \sum_j a_{ij}$. The method has order $p$ if the two series agree
-through $\Delta t^p$. Matching term by term gives the order conditions
-$\sum b_i = 1$ (order 1), $\sum b_ic_i = \tfrac12$ (order 2),
-$\sum b_ic_i^2 = \tfrac13$ and $\sum b_ia_{ij}c_j = \tfrac16$ (order 3), and
-eight conditions in all for order 4, one for each rooted tree of that order
-\citep{HairerNorsettWanner1993}. Then
+The time derivatives of $\mathbf{f}$ follow from the chain rule. The first,
+$\mathbf{f}' = (\nabla\vF)\,\vF$, is the velocity gradient times the
+velocity, which is the particle's acceleration in a steady flow. The next,
+$\mathbf{f}''$, involves the second spatial derivatives of $\vF$, and in
+general $\mathbf{f}^{(j)}$ involves spatial derivatives of $\vF$ up to order
+$j$. Likewise, expanding the method's velocity in a Taylor series in the step
+size,
 \begin{equation}
-  \tau_{n+1} = \Delta t^{p+1}\sum_{|\theta|=p+1} C_\theta\,\vF_\theta\big(\vY(t_n)\big)
-  + O(\Delta t^{p+2}),
+  \Phi(\vY;\Delta t) = \sum_{j=0}^{p-1} \frac{\Delta t^{j}}{j!}\,
+  \frac{\partial^j\Phi}{\partial\Delta t^j}\bigg|_{\Delta t=0} + T_p,
+  \qquad
+  |T_p| \le \frac{\Delta t^{p}}{p!}\max\left|\frac{\partial^p\Phi}{\partial\Delta t^p}\right| .
+  \label{eq:rk-taylor}
+\end{equation}
+Substituting both expansions into \eqref{eq:lte-def},
+\begin{equation}
+  \tau_{n+1} = \sum_{j=0}^{p-1}\Delta t^{j+1}\left[
+  \frac{\mathbf{f}^{(j)}}{(j+1)!}
+  - \frac{1}{j!}\frac{\partial^j\Phi}{\partial\Delta t^j}\bigg|_{0}\right]
+  + R_p - \Delta t\,T_p .
+  \label{eq:lte-sum}
+\end{equation}
+A method has order $p$ if every bracket vanishes for $j<p$, whatever the
+velocity field. Then only the remainders are left, and
+\begin{equation}
+  |\tau_{n+1}| \le C\,\Delta t^{p+1}, \qquad
+  C = \frac{1}{(p+1)!}\max\big|\mathbf{f}^{(p)}\big|
+  + \frac{1}{p!}\max\left|\frac{\partial^p\Phi}{\partial\Delta t^p}\right| .
   \label{eq:lte}
 \end{equation}
-where the sum runs over the elementary differentials $\vF_\theta$ of order
-$p+1$, and $C_\theta$ is the mismatch of the coefficients of the method at
-that order. The step that matters for what follows is that the remainder in
-Taylor's theorem needs $\vY^{(p+1)}$ to exist and be bounded along the
-trajectory. That requires $\vF\in C^p$: $C^2$ for RK2 and $C^4$ for RK4.
+For \code{AdvectionRK2}, $\Phi|_0 = \vF$ and
+$\partial\Phi/\partial\Delta t|_0 = \tfrac12(\nabla\vF)\vF$, so the $j=0$
+bracket is $\vF - \vF = 0$ and the $j=1$ bracket is
+$\tfrac12(\nabla\vF)\vF - \tfrac12(\nabla\vF)\vF = 0$. The $j=2$ bracket
+does not vanish, so the method is second order. For explicit Euler the $j=1$
+bracket is $\tfrac12(\nabla\vF)\vF\ne0$, so it is first order. For a general
+Runge--Kutta method the brackets become algebraic conditions on its
+coefficients; there are eight of them for fourth order, and the classical
+\code{AdvectionRK4} satisfies all eight \citep{HairerNorsettWanner1993}.
 
-\paragraph{From local to global error.} The global error obeys the recursion
+The constant $C$ in \eqref{eq:lte} is where smoothness enters. It contains
+$\mathbf{f}^{(p)}$, which involves $p$ spatial derivatives of $\vF$, and
+$\partial^p\Phi/\partial\Delta t^p$, which involves the same derivatives. We
+say $\vF\in C^k$ if $\vF$ has $k$ derivatives in space and all of them are
+continuous. The bound \eqref{eq:lte} therefore holds only if $\vF\in C^p$:
+$C^2$ for RK2 and $C^4$ for RK4. Equivalently, since $\vY' = \vF(\vY)$, the
+trajectory has one more time derivative than the velocity has space
+derivatives: if $\vF\in C^k$, then $\vY$ has $k+1$ continuous derivatives in
+time, and $\vY^{(k+2)}$ jumps wherever the particle crosses a cell edge. We
+return to this below.
+
+\paragraph{From local to global error.} The local errors accumulate. Writing
+the exact solution as one step of the method plus its local error, from
+\eqref{eq:lte-def}, and subtracting \eqref{eq:increment},
 \begin{equation}
-  \eT(t_{n+1}) = \underbrace{\Psi_{\Delta t}\big(\vY(t_n)\big)
-  - \Psi_{\Delta t}\big(\vY^n\big)}_{\text{earlier errors, propagated}}
-  + \underbrace{\tau_{n+1}}_{\text{new error}} .
+  \eT(t_{n+1}) = \eT(t_n)
+  + \Delta t\left[\Phi\big(\vY(t_n)\big) - \Phi\big(\vY^n\big)\right]
+  + \tau_{n+1}.
   \label{eq:global-recursion}
 \end{equation}
-If $\vF$ has Lipschitz constant $\Lambda_h$, the one-step map satisfies
-$|\Psi_{\Delta t}(\mathbf{a}) - \Psi_{\Delta t}(\mathbf{b})| \le
-(1 + \Lambda_h\Delta t + O(\Delta t^2))\,|\mathbf{a}-\mathbf{b}|$. Unrolling
-the recursion, each local error is carried to $t_n$ and amplified by at most
-$e^{\Lambda_h(t_n - t_m)}$, an argument known as ``Lady Windermere's fan''
-\citep{HairerNorsettWanner1993}. Summing over the
-$n = (t_n-t_0)/\Delta t$ steps,
+The middle term asks how much the method's velocity can differ at two points
+a distance $|\eT(t_n)|$ apart. For the velocity itself, the mean value
+theorem gives
 \begin{equation}
-  |\eT(t_n)| \le \sum_{m=1}^{n} e^{\Lambda_h(t_n-t_m)}|\tau_m|
-  \le \frac{e^{\Lambda_h(t_n-t_0)}-1}{\Lambda_h\,\Delta t}\,\max_m|\tau_m|
+  |\vF(\mathbf{a}) - \vF(\mathbf{b})| \le \Lambda_h\,|\mathbf{a}-\mathbf{b}|,
+  \qquad \Lambda_h = \max|\nabla\vF| .
+  \label{eq:lipschitz}
+\end{equation}
+Any constant for which this inequality holds is called a Lipschitz constant
+of $\vF$. It has units of inverse time and is the fastest rate at which two
+nearby particles can separate. A piecewise-linear field has one even though
+it is not differentiable on cell edges, because its gradient is bounded on
+each cell. A field that jumps across edges, as \code{CGrid\_Velocity} does
+in its tangential component, has none, which is one reason that case needs
+the separate treatment below. The method's velocity $\Phi$ is built from
+samples of $\vF$, so it inherits a slightly larger constant. For RK2,
+$|\Phi(\mathbf{a})-\Phi(\mathbf{b})| \le \Lambda_h\big|\mathbf{a}-\mathbf{b}
++ \tfrac12\Delta t\,[\vF(\mathbf{a})-\vF(\mathbf{b})]\big|
+\le \Lambda_h(1+\tfrac12\Delta t\Lambda_h)|\mathbf{a}-\mathbf{b}|$, and the
+same argument applied stage by stage gives $\Lambda_h(1+O(\Delta t))$ for any
+explicit Runge--Kutta method. Taking magnitudes in
+\eqref{eq:global-recursion} and writing $\Lambda = \Lambda_h(1+O(\Delta t))$
+and $\tau = \max_m|\tau_m|$,
+\begin{equation*}
+  |\eT(t_{n+1})| \le (1+\Delta t\Lambda)\,|\eT(t_n)| + \tau .
+\end{equation*}
+Unrolling this from $\eT(t_0) = 0$ gives a geometric sum, and using
+$1+x\le e^{x}$,
+\begin{equation}
+  |\eT(t_n)| \le \tau\sum_{m=0}^{n-1}(1+\Delta t\Lambda)^m
+  = \tau\,\frac{(1+\Delta t\Lambda)^n - 1}{\Delta t\Lambda}
+  \le \frac{e^{\Lambda(t_n-t_0)}-1}{\Lambda}\;\frac{\tau}{\Delta t}
   \;=\; O(\Delta t^{p}).
   \label{eq:global}
 \end{equation}
-One power of $\Delta t$ is lost because the number of steps grows as
-$1/\Delta t$. A method whose local error is $O(\Delta t^{p+1})$ therefore
-converges at order $p$. The amplification factor is a property of the flow,
-not the method. In a steady eddy, two particles on neighbouring orbits differ
-only in angular velocity, so their separation grows linearly in time, and the
-exponential bound \eqref{eq:global} is very pessimistic.
+This is a discrete form of Gronwall's inequality
+\citep{HairerNorsettWanner1993}. Each step adds a local error of
+$O(\Delta t^{p+1})$, and there are $(t_n-t_0)/\Delta t$ steps, so one power
+of $\Delta t$ is lost: a method whose local error is $O(\Delta t^{p+1})$
+converges at order $p$. The amplification factor depends on the flow, not on
+the method. It is a worst case: in a steady eddy, two particles on
+neighbouring streamlines differ only in angular velocity, so their separation
+grows linearly in time, and the exponential in \eqref{eq:global} is very
+pessimistic.
 
 \paragraph{Order when the right-hand side is only $C^k$.}\phantomsection\label{sec:order-reduction}
-Suppose $\vF\in C^k$, with a jump of size $J_{k+1}$ in $D^{k+1}\vF$ across
-cell edges. Section~\ref{sec:methods-interp} shows that $J_{k+1} = O(h)$
+Suppose $\vF\in C^k$, and that its $(k+1)$th spatial derivative, $D^{k+1}\vF$,
+jumps by $J_{k+1}$ across cell edges. Section~\ref{sec:methods-interp} shows that $J_{k+1} = O(h)$
 times a derivative of the true field for every interpolant considered here.
 Along a trajectory, $\vY\in C^{k+1}$, and $\vY^{(k+2)}$ jumps by
 $[\vY^{(k+2)}] = J_{k+1}\,|\vF|^{k+1}$ each time the particle crosses an edge,
@@ -330,58 +390,91 @@ error
   g\not\equiv0,
   \label{eq:kink-lte}
 \end{equation}
-which is larger than $O(\Delta t^{p+1})$ when $k+2 < p+1$. While the Courant
-number
-\begin{equation}
-  C = |\vu|\,\Delta t/h
-  \label{eq:courant}
-\end{equation}
-is below 1, each step contains at most one crossing. A particle makes
-$O(T|\vu|/h)$ crossings in total, independent of $\Delta t$. Unlike the
-smooth steps, the number of crossing steps does not grow as $\Delta t$
-shrinks, so no power of $\Delta t$ is lost in accumulating them. With
-$J_{k+1} = O(h\,|D^{k+2}\vu|)$, the crossing steps contribute
+which is larger than $O(\Delta t^{p+1})$ when $k+2 < p+1$. The argument does
+not need each step to contain at most one crossing. A step that crosses
+several edges collects one term like \eqref{eq:kink-taylor} for each, and
+over the whole trajectory a particle crosses $O(T|\vu|/h)$ edges however
+those crossings are grouped into steps. Unlike the smooth steps, the number
+of crossings does not grow as $\Delta t$ shrinks, so no power of $\Delta t$
+is lost in accumulating them. With $J_{k+1} = O(h\,|D^{k+2}\vu|)$, the
+crossings contribute
 \begin{equation}
   |\eT| \sim \frac{T|\vu|}{h}\,\Delta t^{k+2}\,J_{k+1}|\vu|^{k+1}
   = O\!\left(T\,|\vu|^{k+2}\,|D^{k+2}\vu|\;\Delta t^{k+2}\right),
   \label{eq:kink-global}
 \end{equation}
 and the total error is the sum of \eqref{eq:global} and
-\eqref{eq:kink-global}. Two things follow. The grid spacing cancels, so the
-kink error depends on $\Delta t$ and on the smoothness of the true field, not
-on $h$. This assumes that the crossing errors add coherently; if their signs
-vary, they accumulate more like a random walk, and an $h^{1/2}$ dependence
-remains (\S\ref{sec:rk2rk4}). Second, once $k+2 < p$ these steps dominate as
-$\Delta t\to0$, so the observed order is
+\eqref{eq:kink-global}. Two things follow. First, the grid spacing cancels:
+more crossings on a finer grid are offset exactly by smaller jumps. The
+Courant number $|\vu|\Delta t/h$, which counts the edges crossed per step,
+therefore does not appear. This assumes that the crossing errors add
+coherently; if their signs vary, they accumulate more like a random walk and
+a weak dependence on $h$ remains (\S\ref{sec:what-sets-dt}). Second, once
+$k+2 < p$ these steps dominate as $\Delta t\to0$, so the observed order is
 \begin{equation}
   \peff = \min(p,\ k+2).
   \label{eq:peff}
 \end{equation}
 The case $k=-1$ is included: the velocity itself jumps, $\vY$ is continuous
 with a kink, the local error of a crossing step is $O(\Delta t\,J_0)$, and
-the method is first order. For the interpolants in Parcels this means that
+the method is first order. Equation \eqref{eq:global} does not apply here,
+because a field with jumps has no Lipschitz constant, but the crossing
+argument does not need one. For the interpolants in Parcels this means that
 RK2 and RK4 both converge at second order on \code{XLinear} and
 \code{UxLinearNode*} ($k=0$), and both at first order on
 \code{CGrid\_Velocity} and \code{UxConstantFace*} ($k=-1$). RK4 can still
 have a smaller error constant than RK2, but the two errors fall at the same
 rate, and RK4 costs twice as many velocity evaluations per step.
 
-When $C>1$, each step jumps over several edges, and the stages sample $\Ih\vu$
-at effectively random positions within cells. The per-step error then
-contains a term set by the grid-scale roughness of $\Ih\vu$ rather than by
-$\Delta t$, and $\eT$ no longer falls cleanly with $\Delta t$. Refinement
-studies should therefore be run, or at least finished, at $C<1$, where the
-behaviour is predictable.
+\paragraph{What sets the step size: the eigenvalues of the velocity gradient.}
+The estimates \eqref{eq:lte} and \eqref{eq:kink-global} describe the
+asymptotic regime, in which the leading term of each expansion is larger
+than the terms after it. To see when that holds, note where the powers of
+$\Delta t$ in \eqref{eq:exact-taylor} come from. Near a point $\vY_*$, the
+velocity is approximately linear, $\vF(\vY) \approx \vF(\vY_*) +
+A\,(\vY-\vY_*)$, where $A = \nabla\vF$ is the velocity gradient. In that
+approximation each time derivative brings one more factor of $A$,
+$\mathbf{f}^{(j)} = A^j\mathbf{f}$, so the $j$th term of the expansion is
+$(\Delta t\,A)^j/(j+1)!$ times the first. Writing $A$ in terms of its
+eigenvalues $\lambda$, the terms scale as $(\lambda\Delta t)^j$, and they
+fall off quickly only if
+\begin{equation}
+  |\lambda|\,\Delta t \ll 1 .
+  \label{eq:eig-dt}
+\end{equation}
+Section~\ref{sec:transfer} makes this exact for a linear flow, where one step
+of any Runge--Kutta method multiplies the solution by a function
+$R(\lambda\Delta t)$. The eigenvalues of $A$ are a property of the flow, not
+of the grid. They are imaginary where rotation dominates, with $|\lambda|$ of
+order the vorticity, and real where strain dominates (\S\ref{sec:transfer}).
+The interpolated gradient $\nabla(\Ih\vu)$ approximates the true one, so a
+finer grid does not change them.
+
+The crossing error can be written in the same terms. If $U$ is a typical
+speed and $L$ the length scale over which the velocity varies, then
+$|D^{k+2}\vu| \sim U/L^{k+2}$ and $|\lambda| \sim U/L$, and
+\eqref{eq:kink-global} becomes
+\begin{equation}
+  |\eT| \sim U T\,(|\lambda|\Delta t)^{k+2}.
+  \label{eq:kink-eig}
+\end{equation}
+The crossing error is the distance travelled times a power of $|\lambda|\Delta
+t$. The smooth error \eqref{eq:global} depends on the flow in the same way,
+through $|\lambda|\Delta t$ in $\tau$ and through $\Lambda T$ in the
+amplification factor, where the Lipschitz constant $\Lambda$ is at least the
+largest $|\lambda|$. In both, $\Delta t$ is measured against the flow's own
+time scale $1/|\lambda|$, not against the time to cross a grid cell.
 
 In summary, the integrator and the interpolant control different parts of
 the time integration error. The integrator sets the nominal order $p$ and the
-error constants $C_\theta$ of \eqref{eq:lte}, which for rotating flow split
+error constant $C$ of \eqref{eq:lte}, which for rotating flow split
 into an amplitude (radius) error and a phase (along-track) error
 (\S\ref{sec:transfer}). The interpolant sets its smoothness $k$, which caps
 the order at $k+2$ through \eqref{eq:peff}, and through the jump sizes
 $J_{k+1}$ it sets the constant of the kink error \eqref{eq:kink-global}. The
-flow sets how local errors are amplified, through $\Lambda_h$, and how often
-edges are crossed, through $|\vu|$. A higher-order integrator therefore
+flow sets the time scale against which $\Delta t$ is measured, through the
+eigenvalues of its velocity gradient, and how much local errors are
+amplified, through $\Lambda_h$. A higher-order integrator therefore
 lowers $\eT$ at a given $\Delta t$ only through its error constant, unless
 the interpolant is smooth enough, $k\ge p-2$, for it to keep its order.
 
@@ -693,19 +786,34 @@ an error floor imposed by the choice of interpolant.
   = \left[\vu(\vX) - \vu(\vY)\right] + \vdelta(\vY).
   \label{eq:error-ode}
 \end{equation}
-If $\vu$ has Lipschitz constant $\Lambda$ in $\vx$, Gronwall's inequality
-\citep{HairerNorsettWanner1993} gives
+Taking magnitudes and using the triangle inequality,
+$|d\eI/dt| \le |\vu(\vX)-\vu(\vY)| + |\vdelta(\vY)|$. The first term is
+bounded by the Lipschitz constant $\Lambda$ of the true field
+\eqref{eq:lipschitz}, $|\vu(\vX)-\vu(\vY)| \le \Lambda|\eI|$, and the second
+by the largest interpolation error anywhere in the domain,
+$\|\vdelta\|_\infty$. Since the magnitude of a vector changes no faster than
+the vector itself, $d|\eI|/dt \le |d\eI/dt|$, and so
+\begin{equation*}
+  \frac{d|\eI|}{dt} - \Lambda|\eI| \le \|\vdelta\|_\infty .
+\end{equation*}
+Multiplying by the integrating factor $e^{-\Lambda(t-t_0)}$ turns the left
+side into $\frac{d}{dt}\big(e^{-\Lambda(t-t_0)}|\eI|\big)$. Integrating from
+$t_0$, where $\eI = 0$, and solving for $|\eI|$,
 \begin{equation}
   \left|\eI(t)\right| \le \frac{e^{\Lambda(t-t_0)}-1}{\Lambda}\,\|\vdelta\|_\infty .
   \label{eq:gronwall}
 \end{equation}
-Because $\eI$ is linear in $\|\vdelta\|_\infty$, the trajectory inherits the
+This is Gronwall's inequality \citep{HairerNorsettWanner1993}, the continuous
+counterpart of \eqref{eq:global}, with the interpolation error playing the
+role of the local truncation error. Because $\eI$ is linear in $\|\vdelta\|_\infty$, the trajectory inherits the
 interpolant's order: if $\|\vdelta\|_\infty = O(h^q)$, then $\eI = O(h^q)$ at
 any fixed time. The growth factor, on the other hand, depends on the flow and
 not on the interpolant. The bound \eqref{eq:gronwall} is exponential, which is
-what happens in chaotic regions, where the relevant rate is the finite-time
-Lyapunov exponent \citep{ShaddenLekienMarsden2005}. In an integrable flow such
-as a steady eddy the growth is only linear, because a velocity error produces
+what happens in chaotic regions. There the relevant rate is the rate at which
+neighbouring trajectories actually separate over the time of interest, which
+is measured by the finite-time Lyapunov exponent
+\citep{ShaddenLekienMarsden2005}. In a steady eddy, where particles stay on
+closed streamlines, the growth is only linear, because a velocity error produces
 a steady along-track drift. In our Gaussian eddy, bilinear interpolation at
 $h = 1$\,km gives $\eI = 911$\,m after $T = 30$ days at $r_0 = L$, an average
 along-track velocity error of
@@ -1092,9 +1200,9 @@ smooth truncation error is so small that the kink error is all that is
 left, and that kink error is 4--30 times smaller than RK2's smooth error. It
 grows with $h$ (at $\Delta t=15$\,s it is 5, 12 and 14\,mm at $h=1$, 2 and
 4\,km) rather than being independent of $h$ as the estimate
-\eqref{eq:kink-global} suggests. One explanation is that crossing errors
-with no consistent sign accumulate like a random walk over the $O(1/h)$
-crossings, which would give $|\eT|\propto h^{1/2}$; we have not tested this.
+\eqref{eq:kink-global} suggests. Section~\ref{sec:what-sets-dt} tests this
+over a wider range of $h$ and finds the dependence weaker than this
+comparison suggests.
 
 Third, on the C-grid field, RK2 and RK4 are nearly equivalent. The
 tangential velocity jumps by $O(h)$ at every face crossing, the jump error
@@ -1138,6 +1246,74 @@ On the C-grid field, Parcels' RMS errors agree with the harness to within
   On a C-grid field $\eT$ behaves like a random error of known size, not a
   deterministic one.
 
+\subsubsection{What sets the step size}\label{sec:what-sets-dt}
+
+Section~\ref{sec:order-reduction} predicts that the step size is set by the
+eigenvalues of the velocity gradient \eqref{eq:eig-dt}, and that neither the
+grid spacing nor the width of the interpolation stencil enters. We tested
+this by varying each length separately (\code{run\_courant.py},
+\code{analyze\_courant.py}). An ensemble of 64 particles starting at
+$r_0\in[0.2L,\,2L]$ was advected for 30 days with RK2 and RK4 at the step
+sizes of \S\ref{sec:experiments}, each compared with RK4 at 3.75\,s on the
+same interpolated field. We varied the grid spacing from $h=0.5$ to 4\,km at
+$L=30$\,km, for bilinear and Keys interpolation, and the eddy size from
+$L=15$ to 60\,km at $h=1$\,km, with $\omega_0L$ fixed so that the peak speed
+stays 1.32\,m/s. To vary the stencil width while keeping the knots on the
+grid, we used cubic Hermite interpolation with slopes from centred finite
+differences of second, fourth and sixth order. These are 4-, 6- and 8-point
+stencils, all $C^1$; the 4-point one is the Keys interpolant. Finally, we
+interpolated $h=2$\,km data onto 1 and 0.5\,km grids with a quintic spline
+and used bilinear interpolation there, which refines the knots without
+adding information. For each run, $\Delta t^*$ is the first step at which
+$\eT$ departs by more than a factor of 2 from the power law fitted to the
+four smallest steps.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Varied & Range & RK2 $\Delta t^*$ & RK4 $\eT$ at $\Delta t=1$\,min (m) \\
+\midrule
+$h$, bilinear & 0.5, 1, 2, 4\,km & 32\,min at every $h$ & 0.21, 0.053, 0.075, 0.61 \\
+$h$, Keys & 0.5, 1, 2, 4\,km & 32\,min at every $h$ & $2.0, 5.8, 5.6, 4.7\times10^{-4}$ \\
+stencil, Hermite & 6, 8 points ($h=1$\,km) & 32\,min & $2.2, 2.2\times10^{-6}$ \\
+knots, upsampled & 1, 0.5\,km (2\,km data) & 32\,min & equal to native 1, 0.5\,km \\
+$L$, Keys & 15, 30, 60\,km & 8, 32, $>64$\,min & $3.8\times10^{-3}$, $5.8\times10^{-4}$, $3.5\times10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\caption{Which length sets the step size. Gaussian eddy, 64 particles,
+30 days; $L=30$\,km and $h=1$\,km unless varied. $\Delta t^*$ is the first
+step at which RK2's error departs from its small-step power law by more than
+a factor of 2. Full output in \code{courant\_analysis.txt}.}
+\label{tab:what-sets-dt}
+\end{table}
+
+Table~\ref{tab:what-sets-dt} supports the prediction. RK2 leaves its
+asymptotic regime at $\Delta t^* = 32$\,min for every grid spacing, both
+interpolants, both stencil widths and both upsampled grids, that is, at
+$\omega_0\Delta t^* = 0.14$ with $\omega_0 = 2\pi/\text{day}$. Over the same
+runs the number of edges crossed per step at $\Delta t^*$ ranges from about
+0.6 to 5, so the Courant number plays no role. Changing $L$ is the only thing
+that moves $\Delta t^*$. Halving $L$ doubles $\omega_0$ but cuts
+$\Delta t^*$ by a factor of 4, so $\omega_0\Delta t^*$ is not a universal
+constant: with $T$ fixed, the smaller eddy also completes twice as many
+revolutions, and the amplification over $\omega_0 T$ matters as well as
+$\omega_0\Delta t$. Both are set by the flow.
+
+For RK4, where the crossing error dominates, the Keys error stays within
+a factor of 3 over an eightfold change in $h$, with no consistent trend, as
+\eqref{eq:kink-global} predicts, and the 6- and
+8-point Hermite stencils give the same error to two digits. The bilinear
+errors are irregular, varying by a factor of 10 with no consistent trend in
+$h$, which
+is consistent with crossing errors of varying sign (\S\ref{sec:rk2rk4}).
+Changing $L$ moves the Keys error by a factor of 110 between 15 and 60\,km,
+compared with $L^{-3}$, a factor of 64, from \eqref{eq:kink-eig} with
+$k=1$. The upsampled grids reproduce the native grids at the same knot
+spacing to the digits shown, because the quintic spline reproduces the
+smooth field almost exactly; they confirm that it is the interpolant that
+the particles see, not the data behind it.
+
 \subsection{Q1: knowing when we have converged}\label{sec:q1}
 
 Halving $\Delta t$ costs only computation. With three step sizes,
@@ -1155,7 +1331,8 @@ $\eT$ by a factor $(2^4-1)/(2^2-1)=5$.
 
 Second, check that $\pobs$ is steady and near $\peff$. A $\pobs$
 that wanders between successive halvings means the step sizes are not yet in
-the asymptotic regime, most often because $C>1$.
+the asymptotic regime, because $|\lambda|\Delta t$ is not yet small
+(\S\ref{sec:what-sets-dt}).
 
 Third, use ensemble statistics. Per-trajectory estimates are noisy
 (radius and phase errors partly cancel in sheared flow), so apply
@@ -1182,7 +1359,7 @@ true error at most 0.65 of the bound (apart from RK4 on the cubic B-spline at
 $\Delta t\le30$\,s, where the reference solution's own error of
 $3\times10^{-7}$\,m dominates). So the practical answer to Q1 is to refine
 $\Delta t$ until the RMS change between the last two runs is below the
-tolerance, at $C<1$, and to report the finer run.
+tolerance, and to report the finer run.
 
 \subsection{Q2: choosing the interpolant and integrator}\label{sec:q2}
 
@@ -1673,8 +1850,7 @@ Clough--Tocher, LSQ gradients (mesh) & 0.39\,m & 0.19\,m & 0.09\,m & \textbf{6.3
 \caption{Interpolation floor $\eI$ and time integration error $\eT$ by step
 size, Gaussian eddy, $h=1$\,km, 30 days, one particle at $r_0 = L$, RK4. The
 mesh rows use a jittered Delaunay triangulation. The quintic spline's floor is near the reference
-solution's own time error, so its $\Delta t^*$ values are approximate. Most of
-these steps have $C>1$ (\S\ref{sec:order-reduction}).}
+solution's own time error, so its $\Delta t^*$ values are approximate.}
 \label{tab:dominance}
 \end{table}
 
