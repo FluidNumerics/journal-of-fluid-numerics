@@ -1,0 +1,76 @@
+
+=== infinitesimal patches, eps = 1.0 m, 30 days: RMS over 256 paths of
+    map = ln J of the discrete map;  div = int div(I_h u) dt (interpolant);  map-div = integrator
+field   scheme                          dt=4min                         dt=16min                         dt=64min
+exact   RK2    4.8e-05   0.0e+00   4.8e-05     3.0e-03   0.0e+00   3.0e-03     1.6e-01   0.0e+00   1.6e-01  
+exact   RK4    9.1e-10   0.0e+00   9.1e-10     7.4e-07   0.0e+00   7.4e-07     7.5e-04   0.0e+00   7.5e-04  
+exact   IMP    5.9e-10   0.0e+00   5.9e-10     1.0e-09   0.0e+00   1.0e-09     3.7e-09   0.0e+00   3.7e-09  
+linear  RK2    1.6e-03   1.6e-03   2.5e-03     1.0e-02   9.5e-03   1.6e-02     1.6e-01   2.8e-02   1.6e-01  
+linear  RK4    1.1e-03   1.8e-03   1.8e-03     4.0e-03   1.4e-02   1.6e-02     9.4e-03   1.5e-02   1.4e-02  
+linear  IMP    1.5e-03   1.9e-03   3.1e-03     9.8e-03   1.0e-02   1.4e-02     2.2e-02   2.6e-02   3.2e-02  
+rt0     RK2    7.7e-01   4.1e-16   7.7e-01     3.9e+00   3.0e-15   3.9e+00     1.7e+00   2.3e-14   1.7e+00  
+rt0     RK4    1.1e+00   6.5e-16   1.1e+00     1.7e+00   1.6e-15   1.7e+00     3.3e+00   1.9e-14   3.3e+00  
+rt0     IMP    2.8e+00   4.9e-16   2.8e+00*418   5.2e+00   2.3e-15   5.2e+00*1183   2.9e+00   1.7e-14   2.9e+00*2688
+comp3   RK2    6.0e-05   3.7e-05   4.8e-05     3.0e-03   3.7e-05   3.0e-03     1.6e-01   3.7e-05   1.6e-01  
+comp3   RK4    3.7e-05   3.7e-05   1.3e-08     3.7e-05   3.7e-05   1.0e-06     7.5e-04   3.7e-05   7.5e-04  
+comp3   IMP    3.7e-05   3.7e-05   2.8e-08     3.7e-05   3.7e-05   7.0e-07     3.7e-05   3.7e-05   2.4e-06  
+psi5    RK2    4.8e-05   1.5e-10   4.8e-05     3.0e-03   1.5e-10   3.0e-03     1.6e-01   1.5e-10   1.6e-01  
+psi5    RK4    9.4e-10   1.5e-10   9.2e-10     7.4e-07   1.5e-10   7.4e-07     7.5e-04   1.5e-10   7.5e-04  
+psi5    IMP    6.0e-10   1.5e-10   5.9e-10     9.9e-10   1.5e-10   9.7e-10     3.7e-09   1.5e-10   3.7e-09  
+
+=== infinitesimal patches, eps = 0.01 m, 30 days: RMS over 256 paths of
+    map = ln J of the discrete map;  div = int div(I_h u) dt (interpolant);  map-div = integrator
+field   scheme                          dt=4min                         dt=16min                         dt=64min
+exact   RK2                                 -                                -                                -
+exact   RK4                                 -                                -                                -
+exact   IMP                                 -                                -                                -
+linear  RK2    1.7e-03   1.6e-03   2.5e-03     1.0e-02   9.5e-03   1.6e-02     1.6e-01   2.8e-02   1.6e-01  
+linear  RK4    1.2e-03   1.8e-03   1.8e-03     4.1e-03   1.4e-02   1.6e-02     9.5e-03   1.5e-02   1.4e-02  
+linear  IMP    1.5e-03   1.9e-03   3.1e-03     9.8e-03   1.0e-02   1.4e-02     2.2e-02   2.6e-02   3.2e-02  
+rt0     RK2    2.9e-01   4.1e-16   2.9e-01     1.0e-03   3.0e-15   1.0e-03     2.3e-02   2.3e-14   2.3e-02  
+rt0     RK4    1.8e-05   6.5e-16   1.8e-05     6.3e-01   1.6e-15   6.3e-01     4.8e-01   1.9e-14   4.8e-01  
+rt0     IMP    8.2e-01   4.9e-16   8.2e-01*417   8.7e-01   2.3e-15   8.7e-01*1195   7.3e-01   1.7e-14   7.3e-01*2704
+comp3   RK2                                 -                                -                                -
+comp3   RK4                                 -                                -                                -
+comp3   IMP                                 -                                -                                -
+psi5    RK2                                 -                                -                                -
+psi5    RK4                                 -                                -                                -
+psi5    IMP                                 -                                -                                -
+
+=== finite material circles (radius 250 m, 2000 vertices, 64 circles), 2 days: RMS and max |ln(A/A0)|
+field   scheme                dt=4min               dt=16min               dt=64min
+exact   RK2    3.2e-06   1.3e-05     2.0e-04   8.4e-04     1.3e-02   5.3e-02  
+exact   RK4    3.2e-09   6.3e-09     4.9e-08   2.2e-07     5.0e-05   2.2e-04  
+exact   IMP    3.2e-09   6.2e-09     3.2e-09   6.2e-09     3.2e-09   6.3e-09  
+linear  RK2    7.0e-05   2.4e-04     6.8e-04   2.3e-03     1.3e-02   5.2e-02  
+linear  RK4    6.8e-05   2.4e-04     2.6e-04   9.4e-04     1.1e-03   4.4e-03  
+linear  IMP    7.0e-05   2.4e-04     7.2e-04   2.5e-03     1.8e-03   5.5e-03  
+rt0     RK2    1.3e-01   7.0e-01     5.6e-01   2.7e+00     1.0e+00   5.0e+00  
+rt0     RK4    3.2e-02   1.5e-01     4.9e-01   3.5e+00     5.9e-01   2.2e+00  
+rt0     IMP    7.9e-02   3.4e-01*2640   4.4e-01   1.3e+00*7477   2.1e+00   5.2e+00*17512
+comp3   RK2    4.8e-05   2.0e-04     2.1e-04   8.4e-04     1.3e-02   5.3e-02  
+comp3   RK4    4.8e-05   2.0e-04     4.8e-05   2.0e-04     6.9e-05   2.2e-04  
+comp3   IMP    4.8e-05   2.0e-04     4.8e-05   2.0e-04     4.8e-05   2.0e-04  
+psi5    RK2    3.2e-06   1.3e-05     2.0e-04   8.4e-04     1.3e-02   5.3e-02  
+psi5    RK4    3.2e-09   6.2e-09     4.9e-08   2.2e-07     5.0e-05   2.2e-04  
+psi5    IMP    3.2e-09   6.2e-09     3.2e-09   6.2e-09     3.2e-09   6.2e-09  
+
+* = number of particle-steps where Newton did not reach tolerance
+
+=== trajectory error after 30 days vs each field's RK4 reference (3.75 s): RMS eT [radial part], m
+field   scheme                dt=4min               dt=16min               dt=64min
+exact   RK2        26.7 [     0.46]        424 [     29.4]   2.43e+04 [ 1.81e+03]
+exact   RK4    0.000387 [ 6.52e-06]     0.0751 [  0.00667]        134 [     6.77]
+exact   IMP        17.2 [ 5.77e-10]        275 [ 2.82e-10]   4.35e+03 [ 1.31e-10]
+linear  RK2        26.8 [    0.461]        444 [     29.5]   2.44e+04 [  1.8e+03]
+linear  RK4        2.01 [   0.0334]       40.8 [    0.948]        203 [     6.92]
+linear  IMP        17.5 [   0.0474]        330 [     1.95]   4.39e+03 [     3.29]
+rt0     RK2    2.74e+03 [     61.3]   9.89e+03 [      237]   2.67e+04 [ 1.63e+03]
+rt0     RK4    1.89e+03 [     36.8]   6.49e+03 [      144]   1.58e+04 [      419]
+rt0     IMP    2.76e+03 [     60.3]   9.45e+03 [      250]   2.31e+04 [ 1.74e+03]
+comp3   RK2        26.7 [     0.46]        423 [     29.4]   2.43e+04 [ 1.81e+03]
+comp3   RK4    0.000387 [ 6.52e-06]     0.0754 [  0.00667]        133 [     6.76]
+comp3   IMP        17.2 [ 0.000182]        275 [  0.00295]   4.35e+03 [   0.0469]
+psi5    RK2        26.7 [     0.46]        424 [     29.4]   2.43e+04 [ 1.81e+03]
+psi5    RK4    0.000387 [ 6.52e-06]     0.0751 [  0.00667]        134 [     6.77]
+psi5    IMP        17.2 [ 5.78e-09]        275 [ 1.52e-06]   4.35e+03 [  8.3e-06]

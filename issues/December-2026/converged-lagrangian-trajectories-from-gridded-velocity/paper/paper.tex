@@ -1,0 +1,2037 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1.1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,
+            urlcolor=blue!45!black]{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{xcolor}
+\usepackage[expansion=false]{microtype}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\numberwithin{equation}{section}
+\emergencystretch=1.5em
+
+\newcommand{\vX}{\mathbf{X}}
+\newcommand{\vY}{\mathbf{Y}}
+\newcommand{\vu}{\mathbf{u}}
+\newcommand{\vx}{\mathbf{x}}
+\newcommand{\vF}{\mathbf{F}}
+\newcommand{\vdelta}{\boldsymbol{\delta}}
+\newcommand{\Ih}{I_h}
+\newcommand{\eI}{\varepsilon_I}
+\newcommand{\eT}{\varepsilon_T}
+\newcommand{\peff}{p_{\mathrm{eff}}}
+\newcommand{\pobs}{p_{\mathrm{obs}}}
+\newcommand{\qobs}{q_{\mathrm{obs}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{doi:#1}}
+
+\title{\bf Converged Lagrangian Trajectories from Gridded Velocity:\\
+Choosing an Interpolant and a Time Integrator}
+\author{Joseph Schoonover$^{1}$, Wyatt Sieminski$^{1}$, Erik van Sebille$^{2}$,
+Daniel Lizarbe$^{3}$, and Willi Rath$^{3}$\\[4pt]
+\small $^{1}$Fluid Numerics LLC, Hickory, North Carolina, USA\\
+\small $^{2}$Utrecht University, Utrecht, the Netherlands\\
+\small $^{3}$GEOMAR Helmholtz Centre for Ocean Research Kiel, Kiel, Germany}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\noindent The scripts that produce every number quoted here are in the
+\code{code/} directory that accompanies this note and are listed in its
+\code{README.md}.
+
+% ===================================================================
+\section{Introduction}\label{sec:problem}
+% ===================================================================
+
+\subsection{Trajectories from gridded velocity}
+
+Lagrangian analysis of ocean model output, in which virtual particles are
+advected offline through stored velocity fields, has become a standard tool
+for questions of connectivity, transport and the fate of tracers and floating
+material \citep{vanSebille2018}. Parcels is one framework for this
+\citep{LangeVanSebille2017,DelandmeterVanSebille2019}. A Parcels user starts
+from model output: the discrete velocity
+\begin{equation}
+  \vu_j \approx \vu(\vx_j)
+  \label{eq:samples}
+\end{equation}
+on the nodes or faces $\vx_j$ of a model grid with spacing $h$. These values
+are not samples of the ocean's true velocity $\vu$. They are the state of a
+circulation model that approximates $\vu$. On an A-grid they are best read
+as point values. On a C-grid they are best read as the normal velocity
+averaged over each cell face, which is the quantity in which the model writes
+its continuity equation. The user chooses an interpolant $\Ih$, for example
+\code{XLinear} or \code{CGrid\_Velocity}, which defines a velocity everywhere
+in space, so that the trajectory equation actually solved is
+\begin{equation}
+  \frac{d\vY}{dt} = \Ih\vu(\vY), \qquad \vY(t_0) = \vY_0, \qquad t\in[t_0,T].
+  \label{eq:interp-ivp}
+\end{equation}
+The user then chooses a one-step time integrator $\Psi_{\Delta t}$, for
+example \code{AdvectionRK2} or \code{AdvectionRK4},
+\begin{equation}
+  \vY^{n+1} = \Psi_{\Delta t}\!\left(\vY^n\right), \qquad t_n = t_0 + n\Delta t,
+  \label{eq:onestep}
+\end{equation}
+and, if careful, repeats the calculation with smaller $\Delta t$ until the
+answer stops changing. That refinement study converges to $\vY(t)$, the exact
+trajectory of the interpolated field. The quantity driven to zero is the time
+integration error
+\begin{equation}
+  \eT(t_n) = \vY(t_n) - \vY^n .
+  \label{eq:eT}
+\end{equation}
+The integrator never sees $\vu$, only $\Ih\vu$. How $\eT$ behaves as
+$\Delta t\to0$, and so when to stop refining and what refinement costs, is
+therefore a property of the pair $(\Ih,\Psi)$, and in particular of how
+smooth $\Ih\vu$ is.
+
+A different question is how far $\vY$ is from the trajectory $\vX$ of the
+true flow, $d\vX/dt = \vu(\vX)$. That difference, the interpolation error
+$\eI = \vX - \vY$, cannot be reduced by refining $\Delta t$. It sets a floor
+below which refining $\Delta t$ gains nothing for the physical answer. It can
+be measured only when an exact solution or a finer reference field is
+available, which in practice is never the case, although it can be estimated
+with care from a single realization (\S\ref{sec:interp-error}).
+
+The model's discretization also guarantees properties that the user may want
+the particles to inherit. The particles never see the grid, only $\Ih\vu$, so
+whether they inherit a property of the model is a property of the
+interpolant. Volume is the main example. The Jacobian $J$ of the trajectory
+map of \eqref{eq:interp-ivp} evolves along each path as
+\begin{equation}
+  \frac{d}{dt}\ln J = \nabla\cdot(\Ih\vu)\big(\vY(t)\big)
+  \label{eq:jacobian}
+\end{equation}
+(\S\ref{sec:theory-divfree}), so particles conserve volume only if $\Ih\vu$
+is divergence-free pointwise. It is not enough for the model's discrete
+divergence to vanish. Not every field should be divergence-free: the
+horizontal velocity at fixed depth in a three-dimensional Boussinesq model,
+used for surface drifters, is genuinely divergent and should remain so.
+Boundary conditions behave the same way. No normal flow through coastlines,
+and a free-slip, no-slip or partial-slip condition on the tangential velocity
+(Parcels' \code{XFreeslip} and \code{XPartialslip}), hold for the particles
+only if they hold for $\Ih\vu$. These requirements constrain the choice of
+$\Ih$, and we show that they pull against smoothness.
+
+A divergence-free $\Ih\vu$ is not the end of the story, because the particles
+follow the discrete map \eqref{eq:onestep}, not the exact trajectories of
+\eqref{eq:interp-ivp}, and \eqref{eq:jacobian} describes only the latter.
+Particles can therefore lose the model's incompressibility in two places: in
+the interpolant, which may not be divergence-free, and in the integrator,
+which may not preserve area even when the interpolant is divergence-free. In
+two dimensions an incompressible flow is a Hamiltonian system with the
+streamfunction as Hamiltonian, and symplectic integrators preserve area
+exactly \citep{HairerLubichWanner2006}. Neither \code{AdvectionRK2} nor
+\code{AdvectionRK4} is symplectic.
+
+\subsection{Literature}
+
+The accuracy of offline trajectories has been studied mostly through the
+time sampling of the velocity and the choice of trajectory scheme.
+\citet{QinVanSebilleSenGupta2014} quantified the errors induced by the
+temporal resolution of stored velocity in an eddy-resolving model.
+\citet{DoosJonssonKjellsson2017} compared stepwise-stationary and
+time-dependent trajectory schemes in TRACMASS and showed why each conserves
+mass. Those schemes, like the Ariane scheme of \citet{BlankeRaynaud1997},
+integrate the trajectory analytically through each cell of a C-grid. The
+velocity they integrate is the one obtained by interpolating each face flux
+linearly in the direction normal to its face. \citet{DelandmeterVanSebille2019}
+implemented the same reconstruction in Parcels for curvilinear C-grids and
+analysed its properties. In the finite-element literature this reconstruction
+is the lowest-order Raviart--Thomas element \citep{RaviartThomas1977}, which
+conserves face fluxes exactly but lets the tangential velocity jump between
+cells (\S\ref{sec:theory-divfree}).
+
+Outside oceanography, the same tension between smoothness and a divergence
+constraint has been addressed directly. \citet{McNally2011} showed that, for
+point-based discretizations of a magnetic field, the constraint
+$\nabla\cdot\mathbf{B}=0$ can be satisfied entirely by the choice of
+interpolation used to define derivatives. \citet{RavuEtAl2016} constructed
+analytically divergence-free velocity fields from grid-based data for
+Lagrangian analysis. \citet{FinnChacon2005} came closest to the questions
+asked here. For solenoidal fields given on a grid, they ensured the solenoidal
+property everywhere with tricubic splines, then integrated by splitting the
+three-dimensional flow into two-dimensional area-preserving flows, each
+advanced by an area-conserving method such as Crank--Nicolson. The splitting
+idea goes back to the volume-preserving algorithms of
+\citet{FengShang1995}, and the theory of symplectic Runge--Kutta methods to
+\citet{SanzSerna1988}; \citet{HairerLubichWanner2006} give a modern account.
+We are not aware of a study in the ocean Lagrangian literature that measures
+how much of the area lost along particle paths comes from the interpolant and
+how much from the integrator, for the interpolants and integrators users
+actually choose between.
+
+\subsection{Approach}
+
+Four questions follow, and they are the subject of this note.
+\begin{enumerate}[label=Q\arabic*.]
+  \item How do we know when we have converged? That is, how small is $\eT$ at
+  the step we stopped at, and can we trust the estimate?
+  \item How should we choose the interpolant and integrator to reach a
+  converged trajectory efficiently? That is, which pairing reaches a given
+  $\eT$ with the fewest velocity evaluations?
+  \item How can we construct an interpolant that is smooth and also preserves
+  the divergence of the model's velocity? That is, when the model's discrete
+  divergence vanishes, can $\Ih\vu$ be divergence-free pointwise and still
+  smooth enough that high-order integrators keep their order?
+  \item Where do particles lose area, in the interpolant or in the
+  integrator? That is, how much area change comes from a non-divergence-free
+  $\Ih\vu$, how much from a non-symplectic integrator, and does a symplectic
+  integrator on a divergence-free interpolant remove both?
+\end{enumerate}
+Section~\ref{sec:theory} sets out the theory: how local and global
+truncation errors arise and how the interpolant's smoothness caps the order
+(\S\ref{sec:truncation}), how to build an interpolant that is both smooth and
+divergence-free (\S\ref{sec:theory-divfree}), how integrators gain or lose
+area and what symplectic integrators offer (\S\ref{sec:transfer}), and how
+interpolation error reaches the trajectory (\S\ref{sec:theory-interp}).
+Section~\ref{sec:methods} describes the test flow, the interpolants, the
+integrators and the error measures. Section~\ref{sec:results} compares RK2
+and RK4 on Parcels' interpolants (\S\ref{sec:rk2rk4}), answers Q1
+(\S\ref{sec:q1}), Q2 (\S\ref{sec:q2}), Q3 (\S\ref{sec:q3}) and Q4
+(\S\ref{sec:volume}), and ends with the interpolation error floor
+(\S\ref{sec:interp-error}). Section~\ref{sec:discussion} discusses what
+the note leaves open.
+
+We start simple, because there is a great deal to unpack even here. Every
+flow in this note is steady and two-dimensional, with no boundaries. We do not
+consider boundary conditions or time-varying flows, including interpolation
+between model snapshots in time, and leave them for future work.
+
+% ===================================================================
+\section{Theory}\label{sec:theory}
+% ===================================================================
+
+\subsection{What contributes to local and global truncation errors}\label{sec:truncation}
+
+In this section we sketch the derivation of the local and global truncation
+errors. First, we consider the ideal situation in which the interpolated
+velocity is as many times differentiable as the integrator needs. This is a
+brief review of the conditions for consistency of a one-step time integration
+scheme, which leads to the expected convergence order of the integrator under
+this ideal condition. We then show the relationship between the local and
+global time-stepping errors. Following this fairly textbook presentation
+\citep{HairerNorsettWanner1993}, we show how a lack of differentiability in
+the interpolant reduces the convergence order of the method. We conclude with
+a summary of how the integrator and the interpolant each influence the size
+of the truncation error at a given time step, in addition to the rate at
+which it converges.
+
+\paragraph{Consistency and order.} Write $\vF = \Ih\vu$, so that the
+trajectory equation is $\vY' = \vF(\vY)$. A one-step method
+\eqref{eq:onestep} is started from the exact solution at $t_n$, $\vY^n =
+\vY(t_n)$, and the error it makes in that single step is the local truncation
+error
+\begin{equation}
+  \tau_{n+1} = \vY(t_{n+1}) - \Psi_{\Delta t}\!\left(\vY(t_n)\right).
+  \label{eq:lte-def}
+\end{equation}
+It is distinct from the global error $\eT(t_n) = \vY(t_n) - \vY^n$ of
+\eqref{eq:eT}, in which $\vY^n$ is reached by $n$ steps of the method and so
+carries every earlier step's error. To estimate $\tau$, expand both terms in
+powers of $\Delta t$. The exact solution satisfies $\vY' = \vF$,
+$\vY'' = \vF'\vF$, $\vY''' = \vF''(\vF,\vF) + \vF'\vF'\vF$, and so on, where
+$\vF'$ is the Jacobian of $\vF$ and $\vF''$ its second derivative. Each term
+in $\vY^{(q)}$ is an \emph{elementary differential}, a product of derivatives
+of $\vF$ of total order $q-1$. Hence
+\begin{equation}
+  \vY(t_{n+1}) = \vY + \Delta t\,\vF + \tfrac{\Delta t^2}{2}\vF'\vF
+  + \tfrac{\Delta t^3}{6}\left[\vF''(\vF,\vF) + \vF'\vF'\vF\right] + \cdots,
+  \label{eq:exact-taylor}
+\end{equation}
+with everything on the right evaluated at $\vY(t_n)$. An $s$-stage
+Runge--Kutta method with coefficients $(a_{ij}, b_i, c_i)$ computes stages
+$\mathbf{k}_i = \vF\big(\vY^n + \Delta t\sum_j a_{ij}\mathbf{k}_j\big)$ and
+sets $\vY^{n+1} = \vY^n + \Delta t\sum_i b_i\mathbf{k}_i$. Expanding each
+stage about $\vY^n$ gives a series with the same elementary differentials,
+\begin{multline}
+  \Psi_{\Delta t}(\vY) = \vY + \Delta t\Big(\sum_i b_i\Big)\vF
+  + \Delta t^2\Big(\sum_i b_ic_i\Big)\vF'\vF \\
+  + \Delta t^3\Big[\tfrac12\sum_i b_ic_i^2\,\vF''(\vF,\vF)
+  + \sum_{i,j} b_ia_{ij}c_j\,\vF'\vF'\vF\Big] + \cdots,
+  \label{eq:rk-taylor}
+\end{multline}
+with $c_i = \sum_j a_{ij}$. The method has order $p$ if the two series agree
+through $\Delta t^p$. Matching term by term gives the order conditions
+$\sum b_i = 1$ (order 1), $\sum b_ic_i = \tfrac12$ (order 2),
+$\sum b_ic_i^2 = \tfrac13$ and $\sum b_ia_{ij}c_j = \tfrac16$ (order 3), and
+eight conditions in all for order 4, one for each rooted tree of that order
+\citep{HairerNorsettWanner1993}. Then
+\begin{equation}
+  \tau_{n+1} = \Delta t^{p+1}\sum_{|\theta|=p+1} C_\theta\,\vF_\theta\big(\vY(t_n)\big)
+  + O(\Delta t^{p+2}),
+  \label{eq:lte}
+\end{equation}
+where the sum runs over the elementary differentials $\vF_\theta$ of order
+$p+1$, and $C_\theta$ is the mismatch of the coefficients of the method at
+that order. The step that matters for what follows is that the remainder in
+Taylor's theorem needs $\vY^{(p+1)}$ to exist and be bounded along the
+trajectory. That requires $\vF\in C^p$: $C^2$ for RK2 and $C^4$ for RK4.
+
+\paragraph{From local to global error.} The global error obeys the recursion
+\begin{equation}
+  \eT(t_{n+1}) = \underbrace{\Psi_{\Delta t}\big(\vY(t_n)\big)
+  - \Psi_{\Delta t}\big(\vY^n\big)}_{\text{earlier errors, propagated}}
+  + \underbrace{\tau_{n+1}}_{\text{new error}} .
+  \label{eq:global-recursion}
+\end{equation}
+If $\vF$ has Lipschitz constant $\Lambda_h$, the one-step map satisfies
+$|\Psi_{\Delta t}(\mathbf{a}) - \Psi_{\Delta t}(\mathbf{b})| \le
+(1 + \Lambda_h\Delta t + O(\Delta t^2))\,|\mathbf{a}-\mathbf{b}|$. Unrolling
+the recursion, each local error is carried to $t_n$ and amplified by at most
+$e^{\Lambda_h(t_n - t_m)}$, an argument known as ``Lady Windermere's fan''
+\citep{HairerNorsettWanner1993}. Summing over the
+$n = (t_n-t_0)/\Delta t$ steps,
+\begin{equation}
+  |\eT(t_n)| \le \sum_{m=1}^{n} e^{\Lambda_h(t_n-t_m)}|\tau_m|
+  \le \frac{e^{\Lambda_h(t_n-t_0)}-1}{\Lambda_h\,\Delta t}\,\max_m|\tau_m|
+  \;=\; O(\Delta t^{p}).
+  \label{eq:global}
+\end{equation}
+One power of $\Delta t$ is lost because the number of steps grows as
+$1/\Delta t$. A method whose local error is $O(\Delta t^{p+1})$ therefore
+converges at order $p$. The amplification factor is a property of the flow,
+not the method. In a steady eddy, two particles on neighbouring orbits differ
+only in angular velocity, so their separation grows linearly in time, and the
+exponential bound \eqref{eq:global} is very pessimistic.
+
+\paragraph{Order when the right-hand side is only $C^k$.}\phantomsection\label{sec:order-reduction}
+Suppose $\vF\in C^k$, with a jump of size $J_{k+1}$ in $D^{k+1}\vF$ across
+cell edges. Section~\ref{sec:methods-interp} shows that $J_{k+1} = O(h)$
+times a derivative of the true field for every interpolant considered here.
+Along a trajectory, $\vY\in C^{k+1}$, and $\vY^{(k+2)}$ jumps by
+$[\vY^{(k+2)}] = J_{k+1}\,|\vF|^{k+1}$ each time the particle crosses an edge,
+at some time $t_*$ inside the step. Steps that contain no crossing still have
+the local error \eqref{eq:lte}. In a step that does, expand the exact
+solution separately on either side of $t_*$. The two expansions agree through
+$\vY^{(k+1)}$ and differ by the jump in the next derivative, so
+\begin{equation}
+  \vY(t_{n+1}) = \big[\text{smooth expansion}\big]
+  + \frac{(t_{n+1}-t_*)^{k+2}}{(k+2)!}\,[\vY^{(k+2)}] + O(\Delta t^{k+3}).
+  \label{eq:kink-taylor}
+\end{equation}
+The Runge--Kutta stages sample $\vF$ on both sides of the edge, with weights
+fixed by the coefficients of the method and not by where $t_*$ falls. They
+cannot reproduce the term $(t_{n+1}-t_*)^{k+2}$ for every position $\theta =
+(t_*-t_n)/\Delta t\in[0,1)$ of the crossing, so a crossing step has local
+error
+\begin{equation}
+  \tau_{n+1} = g(\theta)\,\Delta t^{k+2}\,J_{k+1}|\vF|^{k+1}, \qquad
+  g\not\equiv0,
+  \label{eq:kink-lte}
+\end{equation}
+which is larger than $O(\Delta t^{p+1})$ when $k+2 < p+1$. While the Courant
+number
+\begin{equation}
+  C = |\vu|\,\Delta t/h
+  \label{eq:courant}
+\end{equation}
+is below 1, each step contains at most one crossing. A particle makes
+$O(T|\vu|/h)$ crossings in total, independent of $\Delta t$. Unlike the
+smooth steps, the number of crossing steps does not grow as $\Delta t$
+shrinks, so no power of $\Delta t$ is lost in accumulating them. With
+$J_{k+1} = O(h\,|D^{k+2}\vu|)$, the crossing steps contribute
+\begin{equation}
+  |\eT| \sim \frac{T|\vu|}{h}\,\Delta t^{k+2}\,J_{k+1}|\vu|^{k+1}
+  = O\!\left(T\,|\vu|^{k+2}\,|D^{k+2}\vu|\;\Delta t^{k+2}\right),
+  \label{eq:kink-global}
+\end{equation}
+and the total error is the sum of \eqref{eq:global} and
+\eqref{eq:kink-global}. Two things follow. The grid spacing cancels, so the
+kink error depends on $\Delta t$ and on the smoothness of the true field, not
+on $h$. This assumes that the crossing errors add coherently; if their signs
+vary, they accumulate more like a random walk, and an $h^{1/2}$ dependence
+remains (\S\ref{sec:rk2rk4}). Second, once $k+2 < p$ these steps dominate as
+$\Delta t\to0$, so the observed order is
+\begin{equation}
+  \peff = \min(p,\ k+2).
+  \label{eq:peff}
+\end{equation}
+The case $k=-1$ is included: the velocity itself jumps, $\vY$ is continuous
+with a kink, the local error of a crossing step is $O(\Delta t\,J_0)$, and
+the method is first order. For the interpolants in Parcels this means that
+RK2 and RK4 both converge at second order on \code{XLinear} and
+\code{UxLinearNode*} ($k=0$), and both at first order on
+\code{CGrid\_Velocity} and \code{UxConstantFace*} ($k=-1$). RK4 can still
+have a smaller error constant than RK2, but the two errors fall at the same
+rate, and RK4 costs twice as many velocity evaluations per step.
+
+When $C>1$, each step jumps over several edges, and the stages sample $\Ih\vu$
+at effectively random positions within cells. The per-step error then
+contains a term set by the grid-scale roughness of $\Ih\vu$ rather than by
+$\Delta t$, and $\eT$ no longer falls cleanly with $\Delta t$. Refinement
+studies should therefore be run, or at least finished, at $C<1$, where the
+behaviour is predictable.
+
+In summary, the integrator and the interpolant control different parts of
+the time integration error. The integrator sets the nominal order $p$ and the
+error constants $C_\theta$ of \eqref{eq:lte}, which for rotating flow split
+into an amplitude (radius) error and a phase (along-track) error
+(\S\ref{sec:transfer}). The interpolant sets its smoothness $k$, which caps
+the order at $k+2$ through \eqref{eq:peff}, and through the jump sizes
+$J_{k+1}$ it sets the constant of the kink error \eqref{eq:kink-global}. The
+flow sets how local errors are amplified, through $\Lambda_h$, and how often
+edges are crossed, through $|\vu|$. A higher-order integrator therefore
+lowers $\eT$ at a given $\Delta t$ only through its error constant, unless
+the interpolant is smooth enough, $k\ge p-2$, for it to keep its order.
+
+\subsection{Interpolants that preserve the divergence-free property}\label{sec:theory-divfree}
+
+In this section we present an approach to constructing velocity interpolants
+that are divergence-free at every point along a particle's trajectory, and we
+show how higher degrees of smoothness can be built in.
+
+\paragraph{Why the divergence of $\Ih\vu$ matters.} Let $\Phi_t$ be the exact
+flow map of \eqref{eq:interp-ivp} and $J = \det D\Phi_t$. Differentiating
+$\vY' = \vF(\vY)$ with respect to the initial position gives
+$\tfrac{d}{dt}D\Phi_t = D\vF\,D\Phi_t$, and Jacobi's formula
+$\tfrac{d}{dt}\det M = \det M\,\mathrm{tr}(M^{-1}\tfrac{dM}{dt})$ then gives
+\eqref{eq:jacobian}, $\tfrac{d}{dt}\ln J = \mathrm{tr}\,D\vF = \nabla\cdot\vF$.
+The exact trajectories of $\Ih\vu$ preserve area (volume in 3D) if and only
+if $\nabla\cdot\Ih\vu = 0$ at every point the particles visit.
+
+\paragraph{Why componentwise interpolation is not divergence-free.}
+Interpolating each velocity component separately, with \code{XLinear}, Keys
+or a B-spline, does not commute with differentiation:
+$\partial_x(\Ih u) \ne \Ih(\partial_x u)$ in general. So even when $\vu$ is
+exactly divergence-free, $\nabla\cdot\Ih\vu = \nabla\cdot(\Ih\vu - \vu)$ is
+the divergence of the interpolation error. For interpolants whose first
+derivatives converge one order below their values, as spline derivatives do
+\citep{deBoor1978}, this is $O(h^{q-1})$ for an interpolant of order $q$. In
+our tests it also changes sign from cell to cell (\S\ref{sec:q3}).
+
+\paragraph{Raviart--Thomas spaces.} The natural setting for velocities
+defined by face fluxes is the space $H(\mathrm{div})$ of vector fields whose
+divergence is square-integrable. A piecewise-polynomial field belongs to
+$H(\mathrm{div})$ exactly when its \emph{normal} component is continuous
+across every element face. Its tangential component may jump. The
+Raviart--Thomas spaces RT$_r$ \citep{RaviartThomas1977} are the standard
+finite-element subspaces of $H(\mathrm{div})$, introduced for mixed finite
+element methods \citep{BoffiBrezziFortin2013}. Their degrees of freedom are
+moments of the normal flux through each face. On a rectangle, the
+lowest-order space RT$_0$ consists of fields
+\begin{equation}
+  u = a + b\,x, \qquad v = c + d\,y,
+  \label{eq:rt0-space}
+\end{equation}
+each component linear in its own direction and constant in the other. The
+four coefficients are fixed by the four face fluxes. These are the
+quantities a finite-volume ocean model on an Arakawa C-grid stores and
+conserves \citep{ArakawaLamb1977}. The canonical interpolant $\Pi_{RT}$ maps
+a field to the element of RT$_0$ with the same flux through every face. Its
+key property is that it commutes with the divergence:
+\begin{equation}
+  \nabla\cdot(\Pi_{RT}\vu) = \Pi_0(\nabla\cdot\vu),
+  \label{eq:commuting}
+\end{equation}
+where $\Pi_0$ is the cell average. Equation~\eqref{eq:commuting} follows
+from the divergence theorem: the cell average of $\nabla\cdot\vu$ is the net
+outward flux divided by the cell area, which $\Pi_{RT}$ preserves face by
+face, and the divergence of an element of \eqref{eq:rt0-space}, $b+d$, is
+constant in each cell \citep{BoffiBrezziFortin2013}.
+
+\paragraph{RT$_0$ is \code{CGrid\_Velocity}: divergence-free, but discontinuous.}
+\code{CGrid\_Velocity} interpolates each component only in the direction
+normal to the faces on which it is stored, \eqref{eq:cgrid}. That is
+\eqref{eq:rt0-space}, with the face values as fluxes, so
+\code{CGrid\_Velocity} is the RT$_0$ interpolant. \citet{DelandmeterVanSebille2019}
+derived it from flux conservation, not from the finite-element literature.
+Inside cell $(i,j)$,
+\begin{equation}
+  \nabla\cdot(\Ih\vu) = \frac{U_{i+1,j}-U_{i,j}}{\Delta x}
+                      + \frac{V_{i,j+1}-V_{i,j}}{\Delta y},
+  \label{eq:rt0-div}
+\end{equation}
+which is exactly the model's discrete divergence of that cell, as
+\eqref{eq:commuting} requires. Because the normal component is continuous, the faces carry no divergence
+either; the tangential jumps put vorticity at the faces, not divergence. So
+if the model's discrete divergence vanishes, the field the particles feel is
+divergence-free everywhere. The price is smoothness. RT$_0$, and the higher
+Raviart--Thomas spaces, need only normal continuity, so the tangential
+component jumps across every face by $O(h\,|\nabla\vu|)$, giving $k=-1$ and,
+by \eqref{eq:peff}, first order for every integrator.
+
+\paragraph{A smooth divergence-free interpolant from a streamfunction.} In
+two dimensions a divergence-free field is the rotated gradient of a
+streamfunction, $\vu = \nabla^\perp\psi = (\partial_y\psi,\,-\partial_x\psi)$.
+The same holds at the discrete level. On a C-grid the face fluxes with zero
+discrete divergence are exactly the discrete rotated gradients of a function
+on the cell corners. The flux through a face is the difference of $\psi$
+between its two ends, so
+\begin{equation}
+  \psi_{i,j+1} = \psi_{i,j} + h\,U_{i,j}, \qquad
+  \psi_{i+1,j} = \psi_{i,j} - h\,V_{i,j},
+  \label{eq:psi-rebuild}
+\end{equation}
+and the sum of the fluxes around any closed path of faces is the total
+discrete divergence it encloses. When the discrete divergence vanishes and
+the domain is simply connected, \eqref{eq:psi-rebuild} determines $\psi$ at
+the corners up to a constant, independent of the path along which the fluxes
+are summed. In the language of finite element exterior calculus
+\citep{ArnoldFalkWinther2006}, the three kinds of discrete quantity form a
+discrete de~Rham complex. Corner values of $\psi$ (continuous bilinear
+functions), face fluxes (RT$_0$) and cell divergences (piecewise constants)
+are linked by a discrete curl and a discrete divergence. The divergence of a
+curl vanishes identically. On a simply connected domain, every face-flux
+field with zero divergence is the curl of some corner $\psi$, and
+\eqref{eq:psi-rebuild} constructs it. We interpolate the corner values
+with a spline $\psi_h$ of degree $d$ and set $\Ih\vu = \nabla^\perp\psi_h$.
+The resulting field has three properties. It is divergence-free everywhere,
+because $\nabla\cdot\nabla^\perp\psi_h = \partial_x\partial_y\psi_h -
+\partial_y\partial_x\psi_h$ vanishes wherever the mixed derivatives of
+$\psi_h$ are continuous, which for a tensor-product spline of degree $d\ge3$
+is everywhere. It is consistent with the model's fluxes: $\psi_h$
+interpolates the corner values, so the integral of $\Ih\vu\cdot\mathbf{n}$
+over every model face is the difference of $\psi_h$ between the face's ends,
+which is $h$ times the model's flux. And its smoothness can be chosen. A
+spline of degree $d$ is $C^{d-1}$, so $\Ih\vu$ is $C^{d-2}$ and $k = d-2$. A
+cubic gives $k=1$; a quintic gives $k=3$, enough for RK4 to keep fourth order
+($k+2\ge4$). A spline of degree $d$ approximates a smooth function to
+$O(h^{d+1})$ and its first derivatives to $O(h^d)$ \citep{deBoor1978}, so the
+nominal approximation order of the velocity is $q = d$.
+\citet{FinnChacon2005} used tricubic splines to make a gridded
+three-dimensional field solenoidal everywhere; the construction here is the
+two-dimensional counterpart, built directly from C-grid fluxes.
+
+The same construction makes the trajectory equation Hamiltonian, with
+$H = \psi_h$, the property the integrators of \S\ref{sec:transfer} exploit.
+Coastlines fit it naturally, because $\psi$ is constant along a coast, which
+is exactly the no-normal-flow condition, although each island carries its own
+constant. In three dimensions the analogue is a vector potential, $\vu =
+\nabla\times\mathbf{A}$, which is determined only up to a gauge. On a
+triangular mesh the same discrete complex exists: the rotated gradient of a
+continuous piecewise-linear $\psi$ lies in RT$_0$
+\citep{ArnoldFalkWinther2006}. A smooth version needs a $C^1$ or smoother
+element for $\psi$, such as Clough--Tocher.
+% JOE: unstructured-mesh treatment to be settled; placeholder above.
+
+\subsection{Transfer functions of time integrators}\label{sec:transfer}
+
+Time integrators can also lose area, even when the interpolant is
+divergence-free. We analyse this through the transfer function (the
+stability function) of a one-step method.
+
+\paragraph{The linear model problem.} Linearize the trajectory equation about
+a trajectory: a small separation $\vdelta$ obeys $\vdelta' = A\vdelta$ with
+$A = D\vF$. In two dimensions a divergence-free field has
+$\mathrm{tr}\,A = 0$, so the eigenvalues of $A$ come in pairs $\pm\lambda$
+with $\lambda^2 = -\det A$. Writing $A = \begin{pmatrix} a & b\\ c & -a\end{pmatrix}$,
+with normal strain $s_n = 2a$, shear strain $s_s = b+c$ and vorticity
+$\zeta = c-b$, gives $\lambda^2 = a^2+bc = (s_n^2+s_s^2-\zeta^2)/4$, one
+quarter of the Okubo--Weiss parameter $W$ \citep{Okubo1970,Weiss1991}. Where
+rotation dominates, $W<0$ and $\lambda = \pm i\omega$ is purely imaginary.
+This is the case in an eddy core, and it is why the behaviour of a method on
+the imaginary axis matters most here. Where strain dominates, $W>0$ and
+$\lambda = \pm\sigma$ is real.
+
+A Runge--Kutta method applied to $\vdelta' = A\vdelta$ gives
+$\vdelta^{n+1} = R(\Delta t A)\,\vdelta^n$, where $R(z)$ is its transfer
+function: $R(z) = 1 + z\,\mathbf{b}^{\mathsf T}(I - z\mathcal{A})^{-1}\mathbf{1}$,
+with $\mathcal{A}$ the matrix of coefficients $a_{ij}$ and $\mathbf{b}$ the
+vector of weights $b_i$ \citep{HairerWanner1996}. A method of order $p$ has
+$R(z) = e^z + O(z^{p+1})$. Three quantities follow from $R$. For rotation,
+$|R(i\omega\Delta t)|$ is the factor by which an orbit's radius changes per
+step, so values above 1 mean outward spiralling and values below 1 inward
+spiralling, and $\arg R(i\omega\Delta t) - \omega\Delta t$ is the along-track
+(phase) error per step. Finally, since the eigenvalues of $R(\Delta tA)$ are
+$R(\pm\lambda\Delta t)$, the one-step map multiplies areas by
+$\det R(\Delta tA) = R(\lambda\Delta t)\,R(-\lambda\Delta t)$, which is
+$|R(i\omega\Delta t)|^2$ for rotation and $R(\sigma\Delta t)R(-\sigma\Delta t)$
+for strain. A method therefore preserves area on every linear,
+divergence-free flow if and only if
+\begin{equation}
+  R(z)\,R(-z) = 1 .
+  \label{eq:area-condition}
+\end{equation}
+For an explicit method $R$ is a polynomial. If its degree is $s\ge1$ with
+leading coefficient $r_s$, then $R(z)R(-z)$ has leading term
+$(-1)^s r_s^2 z^{2s}\ne0$, so \eqref{eq:area-condition} cannot hold, and no
+explicit Runge--Kutta method preserves area. For a method of even order $p$,
+write $R(z) = e^z + c\,z^{p+1} + O(z^{p+2})$; then
+$R(z)R(-z) = 1 + c\,z^{p+1}\big(1+(-1)^{p+1}\big) + O(z^{p+2}) =
+1 + O(z^{p+2})$, one order better than the local error. On linear flows the
+per-step area error is then $O(\Delta t^{p+2})$, and the accumulated $\ln J$
+after time $T$ is $O(T\Delta t^{p+1})$: $\Delta t^3$ for RK2 and
+$\Delta t^5$ for RK4. The trajectories in \S\ref{sec:volume} are nonlinear,
+but they show the same slopes.
+
+Table~\ref{tab:integrators} gives the leading terms for Parcels'
+fixed-step integrators, together with implicit midpoint and the two-stage
+Gauss method. We computed them by expanding $R(iy)$ and $R(x)R(-x)$ in
+Taylor series with exact rational arithmetic from the coefficients of each
+method.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Method & evals & $p$ & area, rotation & phase & area, strain & symplectic \\
+ & /step & & $|R(iy)|^2-1$ & $\arg R(iy)-y$ & $R(x)R(-x)-1$ & \\
+\midrule
+\code{AdvectionEE} (Euler) & 1 & 1 & $+y^2$ & $-\tfrac13y^3$ & $-x^2$ & no \\[2pt]
+\code{AdvectionRK2} (explicit midpoint) & 2 & 2 & $+\tfrac14y^4$ & $+\tfrac16y^3$ & $+\tfrac14x^4$ & no \\[2pt]
+\code{AdvectionRK4} & 4 & 4 & $-\tfrac1{72}y^6$ & $-\tfrac1{120}y^5$ & $+\tfrac1{72}x^6$ & no \\[2pt]
+implicit midpoint (1-stage Gauss) & 11--26$^*$ & 2 & 0 & $-\tfrac1{12}y^3$ & 0 & yes \\[2pt]
+2-stage Gauss & --- & 4 & 0 & $-\tfrac1{720}y^5$ & 0 & yes \\
+\bottomrule
+\end{tabular}}
+\caption{Leading per-step errors on the linear model problem, with
+$y = \omega\Delta t$ for rotation and $x = \sigma\Delta t$ for strain.
+Positive area entries mean the method expands areas. The rotation column is
+also twice the per-step relative change of an orbit's radius, so
+\code{AdvectionEE} and \code{AdvectionRK2} spiral
+outward on solid-body rotation and \code{AdvectionRK4} spirals inward. RK2's
+stability region contains no part of the imaginary axis; its orbits grow by
+$1+\tfrac18(\omega\Delta t)^4$ per step, and in Parcels particles left the
+domain for $\Delta t\ge2$\,h. RK4 is stable on the imaginary axis for
+$y<2\sqrt2$. $^*$With finite-difference Newton; about 16 on average in
+\S\ref{sec:volume}. The 2-stage Gauss method was not tested.}
+\label{tab:integrators}
+\end{table}
+
+These leading terms hold only for a smooth right-hand side. On a $C^k$
+interpolant with $k+2<p$, the kink error \eqref{eq:kink-global} adds to the
+phase and amplitude errors and dominates at small $\Delta t$.
+
+\paragraph{Symplectic integrators.} With $\Ih\vu = \nabla^\perp\psi_h$, the
+trajectory equation is Hamilton's equations, with $x$ as position, $y$ as
+momentum and $H = \psi_h$:
+$x' = \partial H/\partial y$, $y' = -\partial H/\partial x$. A one-step map
+is \emph{symplectic} if $D\Psi^{\mathsf T}\,\mathbb{J}\,D\Psi = \mathbb{J}$,
+where $\mathbb{J}$ is the canonical $2\times2$ skew matrix; in two dimensions
+this is the same as $\det D\Psi = 1$, that is, area preservation. A
+Runge--Kutta method is symplectic if and only if
+$b_ia_{ij} + b_ja_{ji} = b_ib_j$ for all $i,j$
+\citep{SanzSerna1988,HairerLubichWanner2006}.
+For $i=j$ this forces $a_{ii} = b_i/2 \ne 0$, so every symplectic
+Runge--Kutta method is implicit, in line with
+\eqref{eq:area-condition}. The $s$-stage Gauss--Legendre methods are
+symplectic and have order $2s$ \citep{HairerLubichWanner2006}. The simplest,
+implicit midpoint,
+\begin{equation}
+  \vY^{n+1} = \vY^n + \Delta t\,\vF\!\left(\tfrac12(\vY^n + \vY^{n+1})\right),
+  \label{eq:imp}
+\end{equation}
+shows directly why the result holds and what it needs. Differentiating
+\eqref{eq:imp} with respect to $\vY^n$, with $A = D\vF$ at the midpoint,
+gives $(I - \tfrac{\Delta t}{2}A)\,D\Psi = I + \tfrac{\Delta t}{2}A$. For a
+$2\times2$ matrix $\det(I + cA) = 1 + c\,\mathrm{tr}A + c^2\det A$, so when
+$\mathrm{tr}A = \nabla\cdot\vF = 0$,
+\begin{equation}
+  \det D\Psi = \frac{1 + \tfrac{\Delta t^2}{4}\det A}{1 + \tfrac{\Delta t^2}{4}\det A} = 1 .
+  \label{eq:imp-area}
+\end{equation}
+So implicit midpoint preserves area exactly, at any $\Delta t$, on any
+two-dimensional field that is divergence-free and differentiable where it is
+evaluated. Runge--Kutta methods that satisfy the symplecticity condition
+also conserve every quadratic invariant of the flow \citep{Cooper1987}, which
+is why implicit midpoint holds the radius of a circular orbit to round-off
+(its amplitude entry in Table~\ref{tab:integrators} is zero).
+
+Two qualifications matter for gridded data. First, \eqref{eq:imp-area} is a
+statement about $D\Psi$, so it needs the map to be differentiable. On RT$_0$
+the field is divergence-free inside each cell, so \eqref{eq:imp-area} holds
+for infinitesimal patches. But the solution of \eqref{eq:imp} jumps when the
+midpoint crosses a face, so the map can tear finite patches, and nothing
+guarantees that they keep their area (\S\ref{sec:volume} shows that they do
+not). Second, the long-time benefit of symplectic methods comes from
+backward error analysis \citep{HairerLubichWanner2006}. On an analytic $H$, a
+symplectic method of order $p$ conserves a modified Hamiltonian
+$\tilde H = H + O(\Delta t^p)$ up to exponentially small errors over
+exponentially long times, and therefore conserves $H$ itself to
+$O(\Delta t^p)$ over those times, so particles stay on slightly perturbed streamlines
+and do not drift across them. That argument needs $H$ smooth to high order,
+which a spline $\psi_h$ provides only up to its degree.
+
+\paragraph{Splitting the area error between interpolant and integrator.}
+The particles follow the discrete map, whose Jacobian is the product of the
+one-step Jacobians. So
+\begin{equation}
+  \ln J_n = \sum_{m<n}\ln\det D\Psi_{\Delta t}(\vY^m)
+  \;=\; \underbrace{\int_0^{t_n}\nabla\cdot(\Ih\vu)\,dt}_{\text{interpolant}}
+  \;+\;\underbrace{\Big[\ln J_n - \int_0^{t_n}\nabla\cdot(\Ih\vu)\,dt\Big]}_{\text{integrator}} .
+  \label{eq:lnj-split}
+\end{equation}
+The first term is \eqref{eq:jacobian} integrated along the discrete path. It
+vanishes when $\Ih\vu$ is divergence-free (\S\ref{sec:theory-divfree}). The
+second vanishes for a symplectic integrator on a smooth, divergence-free
+$\Ih\vu$, by \eqref{eq:imp-area}. For an explicit method of even order on a
+linear flow it is $O(T\Delta t^{p+1})$, by the argument following
+\eqref{eq:area-condition}.
+
+\subsection{Interpolation error and how it reaches the trajectory}\label{sec:theory-interp}
+
+Everything so far concerns $\eT$, the distance from the exact trajectory of
+the interpolated field. A separate question is how far $\vY$ is from the
+trajectory $\vX$ of the true flow. Adding and subtracting $\vY(t_n)$,
+\begin{equation}
+  \vX(t_n) - \vY^n
+  = \underbrace{\left[\vX(t_n) - \vY(t_n)\right]}_{\eI,\ \text{interpolation}}
+  + \underbrace{\left[\vY(t_n) - \vY^n\right]}_{\eT,\ \text{time integration}}.
+  \label{eq:split}
+\end{equation}
+Refining $\Delta t$ drives $\eT$ to zero and leaves $\eI$ untouched. Once
+$\eT\ll\eI$, further refinement does not improve the physical answer; $\eI$ is
+an error floor imposed by the choice of interpolant.
+
+\paragraph{Propagation.}\phantomsection\label{sec:propagation} Let $\vdelta = \vu - \Ih\vu$ be the pointwise interpolation error. Subtracting
+\eqref{eq:interp-ivp} from the true trajectory equation,
+\begin{equation}
+  \frac{d}{dt}\left(\vX - \vY\right)
+  = \left[\vu(\vX) - \vu(\vY)\right] + \vdelta(\vY).
+  \label{eq:error-ode}
+\end{equation}
+If $\vu$ has Lipschitz constant $\Lambda$ in $\vx$, Gronwall's inequality
+\citep{HairerNorsettWanner1993} gives
+\begin{equation}
+  \left|\eI(t)\right| \le \frac{e^{\Lambda(t-t_0)}-1}{\Lambda}\,\|\vdelta\|_\infty .
+  \label{eq:gronwall}
+\end{equation}
+Because $\eI$ is linear in $\|\vdelta\|_\infty$, the trajectory inherits the
+interpolant's order: if $\|\vdelta\|_\infty = O(h^q)$, then $\eI = O(h^q)$ at
+any fixed time. The growth factor, on the other hand, depends on the flow and
+not on the interpolant. The bound \eqref{eq:gronwall} is exponential, which is
+what happens in chaotic regions, where the relevant rate is the finite-time
+Lyapunov exponent \citep{ShaddenLekienMarsden2005}. In an integrable flow such
+as a steady eddy the growth is only linear, because a velocity error produces
+a steady along-track drift. In our Gaussian eddy, bilinear interpolation at
+$h = 1$\,km gives $\eI = 911$\,m after $T = 30$ days at $r_0 = L$, an average
+along-track velocity error of
+$911\,\text{m} / 2.6\times10^6\,\text{s} \approx 3.5\times10^{-4}$\,m/s, which
+is consistent with the measured maximum field error of
+$5.9\times10^{-4}$\,m/s.
+
+\paragraph{Approximation order of each interpolant.}\phantomsection\label{sec:interp-order} Each interpolant has, besides its smoothness $k$, an approximation order $q$:
+$\|\vu-\Ih\vu\|_\infty = O(h^q)$.
+
+\paragraph{Linear and bilinear ($q=2$).} Expanding $f$ in a Taylor series about
+$x_j$,
+\begin{equation}
+  f(x) - \Ih f(x) = -\frac{h^2}{2}\,s(1-s)\,f''(\xi),
+  \qquad
+  \|f - \Ih f\|_\infty \le \frac{h^2}{8}\,\|f''\|_\infty .
+  \label{eq:linear-error}
+\end{equation}
+In two dimensions, $\|\vu - \Ih\vu\|_\infty \le \tfrac{h^2}{8}\left(\|\partial_{xx}\vu\| +
+\|\partial_{yy}\vu\|\right)$. Barycentric linear interpolation on triangles
+satisfies $\|\vu - \Ih\vu\|_{\infty,T} \le C\,h_T^2\,\|D^2\vu\|_{\infty,T}$, with
+$C$ growing for poorly shaped triangles \citep{Ciarlet2002}.
+
+\paragraph{C-grid velocity ($q=1$ pointwise).} The tangential component is
+held constant across a cell, so the pointwise error is $O(h\,|\nabla\vu|)$.
+The trajectory floor also converges at about first order: in the 256-particle
+ensemble of \S\ref{sec:rk2rk4} the RMS $\eI$ after 30 days is 3.0, 6.5 and
+15\,km at $h=1$, 2 and 4\,km, against 0.64, 2.6 and 10\,km for bilinear
+interpolation of the same field.
+
+\paragraph{Keys cubic convolution ($q=3$).} The Keys kernel is
+\begin{equation}
+  \Ih f(x) = \sum_{m=-1}^{2} f_{j+m}\,W(s-m),
+  \qquad
+  W(s) =
+  \begin{cases}
+    (a+2)|s|^3 - (a+3)|s|^2 + 1, & |s|\le 1,\\
+    a|s|^3 - 5a|s|^2 + 8a|s| - 4a, & 1<|s|<2,\\
+    0, & \text{otherwise},
+  \end{cases}
+  \label{eq:keys}
+\end{equation}
+with $a = -\tfrac12$, the choice for which \citet{Keys1981} showed the error
+to be $O(h^3)$. A short way to see this is that \eqref{eq:keys} is cubic
+Hermite interpolation with the node slopes replaced by centred differences
+(we checked the two kernels agree to round-off). Hermite interpolation with
+exact slopes is $O(h^4)$ \citep{deBoor1978}, but the slope error
+$\tfrac{h^2}{6}f'''$ multiplies a basis function of size $O(h)$, so the error
+is $O(h^3\|f'''\|_\infty)$.
+
+\paragraph{B-splines ($q=d+1$).} A spline of degree $d$ is written in the
+B-spline basis, $\Ih f(x) = \sum_k c_k\,B_d((x-x_k)/h)$, with coefficients
+chosen so that $\Ih f(x_j) = f_j$; for $d=3$ this is the tridiagonal system
+$\tfrac16 c_{j-1} + \tfrac46 c_j + \tfrac16 c_{j+1} = f_j$. With exact end
+conditions the cubic spline satisfies \citep{HallMeyer1976}
+\begin{equation}
+  \|f - \Ih f\|_\infty \le \frac{5}{384}\,h^4\,\|f^{(4)}\|_\infty ,
+  \label{eq:spline-error}
+\end{equation}
+and in general a degree-$d$ spline interpolant has error $O(h^{d+1})$
+\citep{deBoor1978}.
+
+\paragraph{Clough--Tocher ($q=3$ with good gradients).} Each triangle is split
+into three at its centroid, with a cubic on each piece
+\citep{CloughTocher1965}. Clough--Tocher elements reproduce at least
+quadratics \citep{Ciarlet2002}, so with exact gradients the error is at least
+$O(h^3)$. Model output does not supply gradients. If the estimated gradients
+carry an error $\varepsilon_g$, that error multiplies basis functions of size
+$O(h)$, and
+\begin{equation}
+  \|\vu - \Ih\vu\|_\infty = O\!\left(h^3 + h\,\varepsilon_g\right).
+  \label{eq:ct-error}
+\end{equation}
+With the gradients estimated by SciPy's \code{CloughTocher2DInterpolator}, we
+measured order 1.78 (Table~\ref{tab:interp}), consistent with
+$\varepsilon_g = O(h)$. A local least-squares cubic fit over the 20 nearest
+nodes reproduces cubics, so its gradients have $\varepsilon_g = O(h^3)$, and
+with them we measured order 2.96 (\code{uinterp.lsq\_gradients}).
+
+% ===================================================================
+\section{Methods}\label{sec:methods}
+% ===================================================================
+
+The goal of the experiments is to show, on a problem with a known answer,
+how interpolants of different smoothness and integrators of different order
+combine. We also check the predictions of \S\ref{sec:theory} and compare
+with Parcels' built-in methods.
+
+\subsection{Test flow and how it is sampled}\label{sec:testflow}
+
+We use a steady, axisymmetric Gaussian eddy, an idealized mesoscale eddy that
+is exactly divergence-free. An axisymmetric eddy of this kind can be
+balanced by a suitable pressure field; we use it only kinematically. Its streamfunction and velocity are
+\begin{equation}
+  \psi = -\omega_0L^2e^{-r^2/2L^2}, \qquad
+  \vu = \nabla^\perp\psi = \omega(r)\,\big(y-y_c,\,-(x-x_c)\big), \qquad
+  \omega(r) = \omega_0 e^{-r^2/2L^2},
+  \label{eq:eddy}
+\end{equation}
+with $L=30$\,km and $\omega_0 = 2\pi$ per day (one revolution per day at the
+centre). The eddy sits at the centre of a 200\,km square domain. The peak
+speed is 1.32\,m/s at $r=L$. Particles move on circles at angular velocity
+$\omega(r)$, so the exact trajectory is known in closed form, and the shear
+$r\,\omega'(r)$ makes nearby particles separate linearly in time. For an
+axisymmetric vortex with angular velocity $\omega(r)$, the velocity gradient
+has $\det D\vu = \omega(\omega + r\omega')$, and with \eqref{eq:eddy}
+$r\omega' = -(r^2/L^2)\,\omega$, so $\lambda^2 = -\det D\vu =
+-\omega^2(1 - r^2/L^2)$. The Okubo--Weiss parameter is therefore negative
+(rotation-dominated) for $r<L$ and positive outside, and particles sample
+both regimes of \S\ref{sec:transfer}.
+
+The ``model output'' is \eqref{eq:eddy} sampled at grid spacing $h = 1$, 2
+and 4\,km, in one of four ways that match what a Parcels user would receive.
+A-grid data are point values of $\vu$ at the grid nodes, and are read by the
+bilinear, Keys and B-spline interpolants. C-grid point values are $u$ at the
+centres of the $x$-faces and $v$ at the centres of the $y$-faces, read by
+\code{CGrid\_Velocity} in \S\ref{sec:rk2rk4}; their discrete divergence is
+$O(h^2)$, not zero. C-grid face fluxes are the face-averaged normal velocity,
+computed from $\psi$ at the corners as $U_{i,j} = (\psi_{i,j+1}-\psi_{i,j})/h$
+and $V_{i,j} = -(\psi_{i+1,j}-\psi_{i,j})/h$. This is the quantity in which a
+C-grid model writes its continuity equation, and its discrete divergence is
+zero to round-off ($3\times10^{-15}\,\omega_0$); these data are used in
+\S\ref{sec:q3} and \S\ref{sec:volume}. Finally, for the unstructured mesh we
+take a square lattice with spacing $h$, move its interior nodes randomly by
+up to $\pm0.3h$ in each direction, and Delaunay-triangulate it. $\vu$ is then
+sampled at the nodes (barycentric linear, Clough--Tocher) or at the triangle
+centroids (face-constant).
+
+\subsection{Interpolants}\label{sec:methods-interp}\label{sec:smoothness}
+
+We characterize each interpolant by its smoothness $k$: $\Ih\vu\in C^k$, with a
+jump in the $(k{+}1)$-th derivative across cell edges. We write $k=-1$ for an
+interpolant whose values themselves jump. Each also has an approximation order
+$q$, $\|\vu-\Ih\vu\|_\infty = O(h^q)$, and is either divergence-free or not
+when the data are. We use a one-dimensional model on nodes $x_j = jh$ with
+local coordinate $s = (x - x_j)/h \in [0,1)$ where it helps. The choices span
+Parcels' own interpolants ($k\le0$) and smooth ones ($k\ge1$) that Parcels
+does not provide, in matching pairs on structured and unstructured grids.
+They are chosen so that the predictions of \S\ref{sec:truncation} can be
+tested at each $k$ from $-1$ to 4, and so that smoothness and the
+divergence-free property can be varied independently.
+
+\paragraph{Piecewise linear and bilinear ($k=0$).}
+$\Ih f(x) = (1-s)\,f_j + s\,f_{j+1}$. The interpolant is continuous, but its
+derivative jumps at every node by
+\begin{equation}
+  \left[(\Ih f)'\right]_{x_j} = \frac{f_{j+1} - 2f_j + f_{j-1}}{h}
+  = h\,f''(x_j) + O(h^3).
+  \label{eq:linear-jump}
+\end{equation}
+The tensor-product version is bilinear interpolation, Parcels' \code{XLinear}
+on an A-grid. On a triangular mesh, barycentric linear interpolation
+(\code{UxLinearNode*}) is also $C^0$, with gradient jumps of $O(h)$ across
+edges.
+
+\paragraph{C-grid velocity ($k=-1$).} Parcels' \code{CGrid\_Velocity}, following
+\citet{DelandmeterVanSebille2019}, interpolates each velocity component only
+in the direction normal to the faces on which it is stored. In cell $(i,j)$ of
+a uniform grid with local coordinates $(\xi,\eta)$,
+\begin{equation}
+  u = (1-\xi)\,U_{i,j} + \xi\,U_{i+1,j}, \qquad
+  v = (1-\eta)\,V_{i,j} + \eta\,V_{i,j+1},
+  \label{eq:cgrid}
+\end{equation}
+where $U_{i,j}$ sits on the west face and $V_{i,j}$ on the south face. The
+normal component is continuous across each face, which keeps the flux
+consistent with the model. The tangential component is not: $u$ is constant in
+$\eta$ within a cell, so it jumps across every $y$-face by
+$U_{i,j+1}-U_{i,j} = h\,\partial_y u + O(h^2)$. The field is discontinuous. It is nevertheless divergence-free whenever the data's
+discrete divergence vanishes (\S\ref{sec:theory-divfree}).
+
+\paragraph{Face-constant ($k=-1$).} Parcels' \code{UxConstantFace*} uses the
+value at the triangle centroid throughout the triangle, so the field jumps by
+$O(h)$ across every edge.
+
+\paragraph{Smoother interpolants, not in Parcels ($k\ge1$).} For comparison we
+also use Keys cubic convolution \citep{Keys1981} ($k=1$, $4\times4$ stencil,
+no preprocessing), cubic and quintic B-splines ($k=2$ and $4$; a banded
+linear solve for the coefficients along each grid line, then a $4\times4$ or
+$6\times6$ local stencil), and on triangles the Clough--Tocher element
+\citep{CloughTocher1965} ($k=1$; it needs node gradients).
+
+In every case the jump $J_{k+1}$ of the $(k{+}1)$-th derivative at cell edges
+is $O(h)$. The one-sided limits on either side of an edge both approximate
+$D^{k+1}\vu$ there. For an interpolant of order $q$ whose $m$-th derivatives
+converge at order $q-m$, as they do for splines \citep{deBoor1978} and for the
+other piecewise-polynomial interpolants here, each limit is within
+$O(h^{q-k-1})$ of $D^{k+1}\vu$, so their difference is too. For every
+interpolant in Table~\ref{tab:smoothness}, $q = k+2$, so $J_{k+1} = O(h)$, as
+\eqref{eq:linear-jump} shows explicitly for the linear case. The one exception
+is cubic per component, whose $q=2$ is limited by treating face averages as
+point values. Relative to the smooth field that its data do sample exactly,
+it has $q=4=k+2$, and the same argument applies.
+
+\paragraph{Streamfunction splines ($k = d-2$, divergence-free).} The
+construction of \S\ref{sec:theory-divfree}: corner values of $\psi$ are
+rebuilt from the C-grid face fluxes by \eqref{eq:psi-rebuild}, a spline of
+degree $d$ interpolates them, and $\Ih\vu = \nabla^\perp\psi_h$. We use
+$d=3$ (cubic $\psi$, $k=1$) and $d=5$ (quintic $\psi$, $k=3$), evaluated with
+SciPy's \code{RectBivariateSpline}. As the non-divergence-free counterpart on
+the same data, the cubic-per-component interpolant applies a cubic
+B-spline to $U$ and to $V$, each on its own staggered grid. It treats the
+face averages as point values, as a user would.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{4pt}
+\begin{tabular}{llccccl}
+\toprule
+Interpolant & Mesh & $k$ & $q$ & div-free & Data & Parcels \\
+\midrule
+C-grid velocity (RT$_0$) & structured & $-1$ & 1 & yes$^*$ & C-grid & \code{CGrid\_Velocity} \\
+bilinear & structured & 0 & 2 & no & A-grid & \code{XLinear}, \code{XLinear\_Velocity} \\
+face-constant & unstructured & $-1$ & 1 & no & centroids & \code{UxConstantFace*} \\
+barycentric linear & unstructured & 0 & 2 & no & nodes & \code{UxLinearNode*} \\
+\midrule
+Keys bicubic & structured & 1 & 3 & no & A-grid & none \\
+cubic B-spline & structured & 2 & 4 & no & A-grid & none \\
+quintic B-spline & structured & 4 & 6 & no & A-grid & none \\
+cubic per component & structured & 2 & 2$^\dagger$ & no & C-grid fluxes & none \\
+cubic $\psi$ & structured & 1 & 3 & yes & C-grid fluxes & none \\
+quintic $\psi$ & structured & 3 & 5 & yes & C-grid fluxes & none \\
+Clough--Tocher & unstructured & 1 & 3$^\ddagger$ & no & nodes & none \\
+\bottomrule
+\end{tabular}
+\caption{The interpolants used here: smoothness $k$ ($\Ih\vu\in C^k$, with
+$k=-1$ meaning the field itself jumps), nominal approximation order $q$, and
+whether $\Ih\vu$ is divergence-free pointwise when the data's discrete
+divergence vanishes. Every velocity interpolant Parcels provides has $k\le0$.
+$^*$Only for data with zero discrete divergence. $^\dagger$Limited by
+treating face averages as point values. $^\ddagger$With node gradients
+accurate to $O(h^3)$ (\S\ref{sec:theory-interp}).}
+\label{tab:smoothness}
+\end{table}
+
+\subsection{Integrators}\label{sec:methods-integrators}
+
+We test \code{AdvectionRK2} (explicit midpoint) and \code{AdvectionRK4}, the
+two Parcels kernels users choose between for fixed-step advection, and
+implicit midpoint, the simplest symplectic method
+(Table~\ref{tab:integrators}). Between them they cover second and fourth
+order, outward and inward spiralling, and exact area preservation, at a
+nominal order that the smooth interpolants can support. Implicit midpoint
+\eqref{eq:imp} is solved by Newton's method from an explicit-Euler guess,
+with a finite-difference Jacobian of $\Ih\vu$ at the midpoint, to a tolerance
+of $5\times10^{-11}$\,m, with at most 60 iterations. We do not test
+\code{AdvectionEE}: it is first order and expands every orbit by
+$1+\tfrac12(\omega\Delta t)^2$ per step. The two-stage Gauss method, which would combine
+RK4's order with exact area preservation, is left for later.
+
+\subsection{Experiments and error measures}\label{sec:experiments}
+
+Unless stated otherwise, an ensemble of 256 particles starts at random angles and radii
+$r_0\in[0.2L,\,2.5L]$ and is advected for 30 days with each integrator at $\Delta t = 15\,\text{s}\times2^m$,
+$m = 0,\dots,8$ (15\,s to 64\,min). Every $\Delta t$ divides the 30 days
+exactly, so every run ends at the same time $T$. The maximum Courant number is
+$C_{\max} = 1.32\,\Delta t/h$, so $C_{\max}<1$ for $\Delta t\le 12$\,min at
+$h=1$\,km and for $\Delta t\le50$\,min at $h=4$\,km. The calculations use
+the interpolants in \code{interp.py} and \code{uinterp.py} with NumPy
+integrators (\code{integrators.py}); we repeated the C-grid and bilinear
+cases at $h=1$\,km through Parcels' own kernels and interpolators
+(\S\ref{sec:through-parcels}). Observed orders are least-squares slopes of
+$\log\eT$ against $\log\Delta t$ over a range of $C<1$ steps, given with
+each table.
+
+\paragraph{Reference trajectories.} The exact trajectory $\vY$ of the
+interpolated field in \eqref{eq:eT} has no closed form, so we approximate it
+numerically. For each combination of interpolant and grid spacing, we integrate the same 256 particles over the same 30 days on that interpolated
+field with RK4 at $\Delta t_{\text{ref}} = 3.75$\,s. That is a quarter of the
+smallest test step, $691\,200$ steps in all, with $C_{\max} = 0.005$ at
+$h = 1$\,km. The reference uses the same interpolant code and the same
+integrator code as the test runs; only $\Delta t$ differs. The error we report
+for a run with step $\Delta t$ is the RMS over the ensemble of each particle's
+distance from its reference position at $T = 30$ days:
+\begin{equation}
+  \eT(\Delta t) = \Big[\tfrac{1}{256}\textstyle\sum_{i=1}^{256}
+  \big|\vY^{\text{ref}}_i(T) - \vY^{\Delta t}_i(T)\big|^2\Big]^{1/2}.
+  \label{eq:eT-rms}
+\end{equation}
+This choice has three consequences. First, $\eT$ contains no interpolation
+error, because the reference and the test run see the same field $\Ih\vu$;
+the distance from the reference to the exact trajectory of the analytic eddy
+is reported separately, as the interpolation floor $\eI$. Second, each
+interpolant has its own reference, so values of $\eT$ on different
+interpolants measure distances to different trajectories. Those trajectories
+are far apart: at $h=1$\,km the C-grid and bilinear references differ by
+3\,km RMS, and the bilinear and Keys references by 640\,m
+(Table~\ref{tab:refdiff}). This does not affect the RK2--RK4 comparison,
+which is always made on one interpolant. Third, the reference carries an
+error of its own, equal to $\eT(3.75\,\text{s})$. Where RK4 converges at first
+order (the C-grid field), that is about a quarter of $\eT(15\,\text{s})$, so
+the C-grid values at $\Delta t = 15$\,s are uncertain by up to about 25\,\%.
+Where RK4 converges at fourth order (the B-spline field), it shows as the
+flattening of the RK4 curve below 1\,min. Elsewhere it is negligible.
+
+The area measures of \S\ref{sec:volume}, which separate the two terms of
+\eqref{eq:lnj-split}, are described there with the experiment.
+
+% ===================================================================
+\section{Results}\label{sec:results}
+% ===================================================================
+
+\subsection{RK2 versus RK4 on Parcels' interpolants}\label{sec:rk2rk4}
+
+A practical question for Parcels users is whether \code{AdvectionRK2} is
+preferable to \code{AdvectionRK4} because the two give essentially the same
+trajectories and RK2 costs half as much. Section~\ref{sec:order-reduction}
+suggests why that might be: on Parcels' interpolants, which are at most
+$C^0$, RK4 cannot converge faster than RK2. This section tests that
+explanation and measures
+what it means for cost.
+
+\subsubsection{Setup}
+
+We sample the eddy on A-grid nodes and C-grid face centres at $h = 1$, 2 and
+4\,km and use four interpolants of increasing smoothness: the C-grid
+interpolant \eqref{eq:cgrid} ($k=-1$), bilinear ($k=0$), Keys bicubic
+($k=1$) and the cubic B-spline ($k=2$). The first two are the Parcels
+interpolants; our C-grid implementation agrees with Parcels'
+\code{CGrid\_Velocity} to $4\times10^{-14}$\,m/s. The particles, steps and
+reference trajectories are those of \S\ref{sec:experiments}, with RK2 and RK4
+(\code{run\_rk2\_rk4.py}, \code{analyze\_rk2\_rk4.py}).
+
+\subsubsection{Findings}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_rk2_rk4_space.pdf}
+\caption{RMS time integration error $\eT$ after 30 days against $\Delta t$,
+for RK2 (blue) and RK4 (orange). Rows: interpolant; columns: grid spacing.
+Black segments show the predicted slope $\peff=\min(p,k+2)$ for each method.
+Dashed: the interpolation floor $\eI$ (RMS distance between the reference and
+the exact trajectory). Dotted: $C_{\max}=1$. The flattening of RK4 on the
+cubic B-spline below 1\,min is the reference solution's own error.}
+\label{fig:rk2rk4}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{4pt}
+\begin{tabular}{lcccccccc}
+\toprule
+ & & \multicolumn{3}{c}{RMS $\eT$ at $\Delta t$ =} & & \multicolumn{2}{c}{observed order} & \\
+\cmidrule(lr){3-5}\cmidrule(lr){7-8}
+Interpolant ($k$) & method & 1\,min & 4\,min & 16\,min & RK4/RK2 & RK2 & RK4 & floor $\eI$ \\
+\midrule
+C-grid ($-1$) & RK2 & 910\,m & 3.3\,km & 10\,km & & 1.02 & & 3.0\,km \\
+ & RK4 & 570\,m & 2.1\,km & 7.1\,km & 0.53--0.82 & & 0.97 & \\[2pt]
+bilinear ($0$) & RK2 & 2.2\,m & 27\,m & 440\,m & & 1.84 & & 640\,m \\
+ & RK4 & 0.20\,m & 2.0\,m & 41\,m & 0.03--0.24 & & 2.20 & \\[2pt]
+Keys ($1$) & RK2 & 2.1\,m & 27\,m & 420\,m & & 1.83 & & 0.62\,m \\
+ & RK4 & 0.24\,mm & 5.6\,mm & 0.91\,m & $<0.002$ & & 2.70 & \\[2pt]
+cubic B-spline ($2$) & RK2 & 2.1\,m & 27\,m & 420\,m & & 1.83 & & 4.3\,cm \\
+ & RK4 & 1.9\,$\mu$m & 0.39\,mm & 7.5\,cm & $<0.0002$ & & 3.79 & \\
+\bottomrule
+\end{tabular}
+\caption{RMS $\eT$ after 30 days at $h=1$\,km. RK4/RK2 is the range of the
+error ratio at equal $\Delta t$ over all $C<1$ steps and all three grid
+spacings. Observed orders are least-squares slopes of $\log\eT$ against $\log\Delta t$ over $\Delta t$ = 15\,s to
+8\,min (1 to 16\,min for RK4 on the B-spline, to stay clear of the reference
+error); their predicted values $\peff$ are 1, 2, 2, 2 for RK2 and 1, 2, 3, 4 for
+RK4.}
+\label{tab:rk2rk4}
+\end{table}
+
+Figure~\ref{fig:rk2rk4} and Table~\ref{tab:rk2rk4} support four
+conclusions.
+
+First, the predicted orders hold. At $h=1$\,km, RK4 converges at order 0.97, 2.20,
+2.70 and 3.79 on the $k=-1,0,1,2$ interpolants, against predicted
+$\min(4,k+2) = 1,2,3,4$. RK2 converges at first order on the C-grid field
+(0.86--1.02 over the three grids) and at 1.83--1.84 on the others. On the bilinear field the RK4 slopes
+between successive halvings are irregular (0.6 to 3.4), but the fit over
+the $C<1$ range is 2.20, 1.82 and 1.88 at $h=1$, 2 and 4\,km. On the Keys
+field the RK4 fit is 2.5--3.0.
+
+Second, on the bilinear field RK4 drops to second order but keeps a
+much smaller error constant. The hypothesis that the two methods would
+then have \emph{comparable} errors is not borne out. RK2's error is
+identical, to three digits, on the bilinear, Keys and B-spline fields: it is
+RK2's own smooth truncation error, mostly phase error in the rotating flow
+(Table~\ref{tab:integrators}), and the kinks add nothing visible to it. RK4's
+smooth truncation error is so small that the kink error is all that is
+left, and that kink error is 4--30 times smaller than RK2's smooth error. It
+grows with $h$ (at $\Delta t=15$\,s it is 5, 12 and 14\,mm at $h=1$, 2 and
+4\,km) rather than being independent of $h$ as the estimate
+\eqref{eq:kink-global} suggests. One explanation is that crossing errors
+with no consistent sign accumulate like a random walk over the $O(1/h)$
+crossings, which would give $|\eT|\propto h^{1/2}$; we have not tested this.
+
+Third, on the C-grid field, RK2 and RK4 are nearly equivalent. The
+tangential velocity jumps by $O(h)$ at every face crossing, the jump error
+dominates both methods, and RK4's error is only 20--50\% smaller than RK2's
+at equal $\Delta t$. Both errors are also large: 2--3\,km after 30 days at
+$\Delta t = 4$\,min on a 1\,km grid, comparable to the interpolation floor
+of 3\,km, and growing with $h$ roughly as $h^{0.5}$--$h^{0.7}$. The time-converged
+trajectory of a C-grid field is, for practical step sizes, out of reach.
+
+Fourth, RK2 and RK4 trajectories differ by much less than the
+interpolation floor on the bilinear field, which is the sense in which
+they are ``essentially the same.'' At $h=1$\,km the RMS difference between
+the RK2 and RK4 trajectories is 27\,m at $\Delta t=4$\,min and 80\,m at
+8\,min, against an interpolation floor of 640\,m. Either answer is within
+the uncertainty set by the interpolant. This is a statement about $\eI$, not
+about the integrators' convergence.
+
+\subsubsection{Through Parcels}\label{sec:through-parcels}
+
+We repeated the $h=1$\,km bilinear and C-grid cases for the first 64 particles
+with \code{AdvectionRK2} and \code{AdvectionRK4}, using \code{XLinear} and
+\code{CGrid\_Velocity}. The scripts are \code{run\_rk2\_rk4\_parcels.py}
+and \code{run\_rk2\_rk4\_parcels\_cgrid.py}.
+
+On the bilinear field, Parcels matches the NumPy harness to within a few
+per cent wherever $\eT\gtrsim25$\,m (RK2 at $\Delta t\ge8$\,min, RK4 at
+  $\Delta t\ge16$\,min). Below that, Parcels' error stops falling at
+  17--30\,m for both methods. Parcels stores particle positions in float32;
+  at $x\approx10^5$\,m one unit in the last place is 7.8\,mm, and over
+  $10^4$ to $4\times10^4$ steps the rounding accumulates to tens of metres. In
+  Parcels, then, RK2 and RK4 really do give the same trajectories for
+  $\Delta t\le4$\,min on this problem, but because of round-off, not
+  truncation error.
+
+On the C-grid field, Parcels' RMS errors agree with the harness to within
+  about 30\%, for example 835\,m against 904\,m (RK2) and 427\,m against
+  656\,m (RK4) at $\Delta t=1$\,min. Individual trajectories do not: the RMS
+  distance between the Parcels and harness trajectories is as large as $\eT$
+  itself. A round-off-sized difference decides on which side of a face a
+  stage lands, and the velocity jump there sends the two trajectories apart.
+  On a C-grid field $\eT$ behaves like a random error of known size, not a
+  deterministic one.
+
+\subsection{Q1: knowing when we have converged}\label{sec:q1}
+
+Halving $\Delta t$ costs only computation. With three step sizes,
+\begin{equation}
+  \pobs = \log_2\frac{|\vY^{\Delta t} - \vY^{\Delta t/2}|}{|\vY^{\Delta t/2} - \vY^{\Delta t/4}|},
+  \qquad
+  \eT(\Delta t/4) \approx \frac{|\vY^{\Delta t/2} - \vY^{\Delta t/4}|}{2^{\pobs} - 1}.
+  \label{eq:time-richardson}
+\end{equation}
+Three rules make this estimate reliable.
+First, measure the order; do not assume it. By \eqref{eq:peff},
+$\pobs$ reflects the interpolant's smoothness. Using the nominal order of
+RK4, $p=4$, on an \code{XLinear} field, where $\pobs\approx2$, underestimates
+$\eT$ by a factor $(2^4-1)/(2^2-1)=5$.
+
+Second, check that $\pobs$ is steady and near $\peff$. A $\pobs$
+that wanders between successive halvings means the step sizes are not yet in
+the asymptotic regime, most often because $C>1$.
+
+Third, use ensemble statistics. Per-trajectory estimates are noisy
+(radius and phase errors partly cancel in sheared flow), so apply
+\eqref{eq:time-richardson} to an RMS over many particles, or to the ensemble
+statistic of interest.
+In the experiments of \S\ref{sec:rk2rk4}, rule~1 turned out to be hard to
+follow on Parcels' own interpolants. For RK2, whose error is dominated by its
+own smooth truncation error, $\pobs$ was mostly 1.6--2.0 and the estimate
+\eqref{eq:time-richardson} was within 30\% of the true RMS $\eT$ at $C<0.3$
+in all but one case (a factor 2.4).
+For RK4 on the bilinear field, $\pobs$ from successive triples wandered between
+0.2 and 3.4, and the extrapolated estimate ranged from 0.5 to 18 times the
+truth; assuming $p=4$ instead underestimated $\eT$ by factors of 1.5--10. On
+the C-grid field, $\pobs$ wandered between 0.5 and 1.3 and the extrapolated
+estimate overestimated by 1.3--7 times, while assuming $p=4$ underestimated by
+6--10 times. A cruder statement was reliable throughout: if the method
+converges at least at first order, then
+\begin{equation}
+  |\eT(\Delta t/2)| \le |\vY^{\Delta t} - \vY^{\Delta t/2}| .
+  \label{eq:bound}
+\end{equation}
+It held at every $C<1$ step for every interpolant and both methods, with the
+true error at most 0.65 of the bound (apart from RK4 on the cubic B-spline at
+$\Delta t\le30$\,s, where the reference solution's own error of
+$3\times10^{-7}$\,m dominates). So the practical answer to Q1 is to refine
+$\Delta t$ until the RMS change between the last two runs is below the
+tolerance, at $C<1$, and to report the finer run.
+
+\subsection{Q2: choosing the interpolant and integrator}\label{sec:q2}
+
+The cost of a run is the number of velocity evaluations: 2 per step for RK2, 4
+for RK4. Table~\ref{tab:cost} gives the evaluations per particle needed to
+bring the RMS $\eT$ below a tolerance, interpolated from the runs in
+\S\ref{sec:rk2rk4}.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{5}{c}{RK4 cost / RK2 cost to reach RMS $\eT$ $\le$} \\
+\cmidrule(lr){2-6}
+Interpolant ($k$) & 3\,km & 1\,km & 100\,m & 10\,m & 1\,m \\
+\midrule
+C-grid ($-1$) & 1.2--1.5 & 1.0--1.6 & --- & --- & --- \\
+bilinear ($0$) & & & 0.61--0.87 & 0.49--0.59 & 0.49--0.86 \\
+Keys ($1$) & & & 0.29--0.35 & 0.12--0.14 & 0.08--0.09 \\
+cubic B-spline ($2$) & & & 0.29 & 0.12 & 0.05 \\
+\bottomrule
+\end{tabular}
+\caption{Ratio of RK4 to RK2 velocity evaluations needed to reach a given RMS
+$\eT$ after 30 days, range over $h=1$, 2, 4\,km. Values above 1 mean RK2 is
+cheaper. The C-grid runs did not reach 100\,m at the smallest step tested,
+15\,s; the other interpolants reach 3\,km and 1\,km at steps longer than
+those tested.}
+\label{tab:cost}
+\end{table}
+
+The answer to Q2 follows from $\peff=\min(p,k+2)$ and the error constants.
+With the C-grid interpolant ($k=-1$), both methods are first
+order and their errors differ by less than a factor of 2, so RK2 is the
+cheaper choice, by up to 1.5 times. This is the strongest support for the
+RK2 recommendation, and it covers the common case of output from a C-grid
+model \citep{ArakawaLamb1977} read with \code{CGrid\_Velocity}. Neither method gets
+close to a converged trajectory at practical step sizes.
+
+With bilinear interpolation ($k=0$), both methods are second
+order, but RK4 is still 1.2--2 times cheaper for a given $\eT$ on this
+problem. In Parcels the advantage disappears for $\Delta t\lesssim4$\,min,
+where float32 round-off dominates. If the target accuracy is set by the
+interpolation floor rather than by $\eT$, as it is whenever the trajectories
+are meant to represent the true flow, both methods are well below the floor
+at moderate $C$, and RK2 at a $\Delta t$ with $C\approx0.3$--$0.6$ is enough.
+
+With a $C^1$ or smoother interpolant, RK4 recovers order
+$\min(4,k+2)$ and becomes 3--20 times cheaper than RK2 at tolerances of
+100\,m to 1\,m. A smoother interpolant also lowers the floor $\eI$ by orders
+of magnitude (\S\ref{sec:interp-error}). Higher-order integrators pay off
+only together with a smoother interpolant.
+
+Which tolerance is the right one is the subject of \S\ref{sec:interp-error}: there is
+no point refining $\Delta t$ far below the interpolation floor $\eI$ if the
+goal is the trajectory of the true flow.
+
+\subsection{Q3: a smooth interpolant that preserves divergence}\label{sec:q3}
+
+\code{CGrid\_Velocity} is divergence-free whenever the model's discrete
+divergence vanishes, but it is discontinuous, so every integrator is held to
+first order (\S\ref{sec:smoothness}, \S\ref{sec:rk2rk4}). Smooth interpolants
+such as Keys or the cubic B-spline, applied to each velocity component, keep
+the integrator's order but are not divergence-free. Here we test the construction of \S\ref{sec:theory-divfree}, which is both.
+
+\subsubsection{Test}
+
+The model data are C-grid face fluxes of the Gaussian eddy, computed from its
+exact streamfunction $\psi = -\omega_0L^2e^{-r^2/2L^2}$ as
+$U_{i,j} = (\psi_{i,j+1}-\psi_{i,j})/h$ and
+$V_{i,j} = -(\psi_{i+1,j}-\psi_{i,j})/h$. These are face-averaged normal
+velocities, as eq.~\eqref{eq:samples} reads them on a C-grid, and their
+discrete divergence is zero to round-off ($3\times10^{-15}\,\omega_0$). Four
+interpolants see only $U$ and $V$. RT$_0$, which is \code{CGrid\_Velocity}, is
+discontinuous ($k=-1$) and divergence-free. Cubic per component applies a
+cubic B-spline to $U$ and to $V$, each on its own staggered grid, treating
+the face values as point values as a user would; it is smooth ($k=2$) but not
+divergence-free. Cubic $\psi$ and quintic $\psi$ are the construction of
+\S\ref{sec:theory-divfree} with $d=3$ ($k=1$) and $d=5$ ($k=3$), and both are
+smooth and divergence-free.
+The protocol is that of \S\ref{sec:rk2rk4}: 256 particles, 30 days,
+$h=1$, 2, 4\,km, RK2 and RK4 at 15\,s to 64\,min, each against an RK4
+reference at 3.75\,s on the same interpolated field. In addition we measure
+the pointwise divergence of $\Ih\vu$ at $2\times10^4$ random points, and we
+integrate $\ln J = \int_0^T\nabla\cdot(\Ih\vu)(\vY(t))\,dt$ along each path
+(eq.~\ref{eq:jacobian}), which is the log of the area change a small patch of
+particles around that path would feel (\code{run\_q3.py},
+\code{analyze\_q3.py}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lcrrrrrr}
+\toprule
+ & & \multicolumn{3}{c}{floor $\eI$ (RMS)} & & \multicolumn{2}{c}{observed order, $h=1$\,km} \\
+\cmidrule(lr){3-5}\cmidrule(lr){7-8}
+Interpolant & $k$ & 1\,km & 2\,km & 4\,km & $|\nabla\cdot\Ih\vu|/\omega_0$ & RK2 & RK4 \\
+\midrule
+RT$_0$ (\code{CGrid\_Velocity}) & $-1$ & 3.0\,km & 6.7\,km & 16\,km & $8\times10^{-16}$ & 0.98 & 0.96 \\
+cubic per component & 2 & 243\,m & 973\,m & 3.9\,km & $1.3\times10^{-5}$ & 1.83 & 3.79 \\
+cubic $\psi$ & 1 & 0.23\,m & 2.5\,m & 34\,m & $5\times10^{-11}$ & 1.83 & 2.68 \\
+quintic $\psi$ & 3 & 31\,$\mu$m & 1.4\,mm & 8\,cm & $5\times10^{-11}$ & 1.83 & 3.78 \\
+\bottomrule
+\end{tabular}
+\caption{The four interpolants of the same C-grid fluxes. Floor: RMS
+distance after 30 days between the reference trajectory and the exact one.
+Divergence: RMS over random points at $h=1$\,km; for the $\psi$ interpolants
+it is the round-off of the finite-difference estimate (it is zero
+analytically), and for RT$_0$ it is the cell's discrete divergence. Orders
+are least-squares fits as in Table~\ref{tab:rk2rk4}; the predicted values are
+$\min(p,k+2)$: 1, 2, 2, 2 for RK2 and 1, 4, 3, 4 for RK4.}
+\label{tab:q3}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_q3.pdf}
+\caption{RMS $\eT$ after 30 days against $\Delta t$ for the four interpolants
+of the same C-grid fluxes, as in Figure~\ref{fig:rk2rk4}. The flattening of
+RK4 below 1\,min on the cubic-per-component and quintic-$\psi$ fields is the
+reference solution's own error.}
+\label{fig:q3}
+\end{figure}
+
+\subsubsection{Findings}
+
+First, the construction works. The $\psi$ interpolants are
+divergence-free to round-off, and $\ln J$ along every path stays below
+$10^{-9}$ for 30 days. The observed orders follow $\min(p,k+2)$: RK4
+converges at 2.7--2.9 on the cubic-$\psi$ field and at 3.78 on the
+quintic-$\psi$ field (Figure~\ref{fig:q3}). On the quintic-$\psi$ field the
+time errors are the same, to two digits, as on the cubic-per-component field,
+so preserving divergence costs nothing in time-stepping accuracy.
+
+Second, it is far more accurate than either alternative. At
+$h=1$\,km the floor is 31\,$\mu$m for quintic $\psi$ and 0.23\,m for cubic
+$\psi$, against 243\,m for cubic per component and 3\,km for RT$_0$. Most of
+the gap to the cubic-per-component field is not about divergence. That
+interpolant treats the face-averaged values as point values, which is an
+$O(h^2)$ error, and its floor indeed scales as $h^2$ (243, 973, 3890\,m).
+The $\psi$ construction uses the fluxes for what they are, so it keeps the
+spline's full order: the floor scales as $h^{3.5}$ for cubic and $h^{5.5}$
+for quintic $\psi$ between 1 and 2\,km. RT$_0$'s floor is dominated by its
+$O(h)$ tangential error and is the same, to 2\,\%, as with point-valued
+data (Table~\ref{tab:refdiff}).
+
+Third, in this flow the divergence error itself is small. The
+cubic-per-component field has a pointwise divergence of
+$1.3\times10^{-5}\,\omega_0$ at $h=1$\,km, growing as $h^2$, but it
+changes sign from cell to cell and cancels along the closed orbits of a
+steady eddy. The largest $|\ln J|$ over 30 days is $2\times10^{-4}$ at
+1\,km and $3\times10^{-3}$ at 4\,km: a particle patch changes area by at
+most 0.3\,\%. The radial drift of the reference trajectories, the
+cross-streamline error that divergence would cause, is 0.5\,m at 1\,km out
+of a 243\,m floor. Flows where divergence errors accumulate, for example
+near stagnation points or in time-varying and three-dimensional flows,
+would make this benefit larger; we have not tested them.
+
+Fourth, the cost is in the evaluation. The number of velocity
+evaluations to reach a given $\eT$ is the same for quintic $\psi$ as for
+cubic per component: RK4 needs about $4.4\times10^3$ per particle for 10\,m
+and $6.7\times10^3$ for 1\,m, 8--20 times fewer than RK2. Each evaluation is
+dearer: with SciPy's general-purpose spline evaluator, the RK4 reference
+runs took 1364\,s for quintic $\psi$, 1185\,s for cubic $\psi$, 517\,s for
+cubic per component and 349\,s for RT$_0$ at $h=1$\,km. A local
+$6\times6$ stencil, like the B-spline evaluation used for the other
+interpolants, would narrow this.
+
+\subsection{Q4: where particles lose area, interpolant or integrator}\label{sec:volume}
+
+We measure both terms of \eqref{eq:lnj-split}: the interpolant term, which
+vanishes when $\Ih\vu$ is divergence-free, and the integrator term, which
+vanishes for a symplectic integrator on a smooth divergence-free field
+(\S\ref{sec:transfer}).
+
+\subsubsection{Test}
+
+We cross five fields with three integrators at $h=1$\,km
+(\code{run\_volume.py}, \code{analyze\_volume.py}). The fields are the
+analytic eddy, \code{XLinear} on A-grid point values, and the three
+interpolants of the flux data of \S\ref{sec:q3}: RT$_0$
+(\code{CGrid\_Velocity}), cubic per component, and quintic $\psi$. The
+integrators are RK2, RK4 and implicit midpoint, the last solved by Newton to
+$5\times10^{-11}$\,m. We measure area change in two ways.
+
+The first uses infinitesimal patches. Along each of the 256 paths of
+  \S\ref{sec:rk2rk4}, over 30 days, we accumulate $\ln\det D\Psi_{\Delta t}$,
+  with the one-step Jacobian from central differences of the one-step map
+  at offsets of 1\,m around the particle, and separately the interpolant term
+  $\int\nabla\cdot(\Ih\vu)\,dt$. Their difference is the integrator term.
+
+The second uses finite material circles. We follow 64 circles of radius
+  250\,m, each resolved by 2000 particles, for 2 days and compare the area
+  they enclose with the initial area. This is needed for RT$_0$. Its field is
+  discontinuous, so the RK one-step map is itself discontinuous: two particles
+  on either side of a face receive different tangential stage velocities, and
+  a finite patch can be torn or folded. An infinitesimal patch cannot see
+  this, and on RT$_0$ the patch measure changes by orders of magnitude when
+  the offset changes from 1 to 0.01\,m. On the other fields it does not
+  change. The circles on the analytic field with implicit midpoint give the
+  measurement floor, $3\times10^{-9}$.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{llccc}
+\toprule
+Field & Integrator & 4\,min & 16\,min & 64\,min \\
+\midrule
+analytic / quintic $\psi$ & RK2 & $4.8\times10^{-5}$ & $3.0\times10^{-3}$ & $0.16$ \\
+(divergence-free, smooth) & RK4 & $9\times10^{-10}$ & $7.4\times10^{-7}$ & $7.5\times10^{-4}$ \\
+ & implicit midpoint & $6\times10^{-10}$ & $1.0\times10^{-9}$ & $3.7\times10^{-9}$ \\[3pt]
+cubic per component & RK2 & $6.0\times10^{-5}$ & $3.0\times10^{-3}$ & $0.16$ \\
+(not divergence-free; & RK4 & $3.7\times10^{-5}$ & $3.7\times10^{-5}$ & $7.5\times10^{-4}$ \\
+\quad interpolant term $3.7\times10^{-5}$) & implicit midpoint & $3.7\times10^{-5}$ & $3.7\times10^{-5}$ & $3.7\times10^{-5}$ \\[3pt]
+\code{XLinear} & RK2 & $1.6\times10^{-3}$ & $1.0\times10^{-2}$ & $0.16$ \\
+(not divergence-free, $C^0$) & RK4 & $1.1\times10^{-3}$ & $4.0\times10^{-3}$ & $9.4\times10^{-3}$ \\
+ & implicit midpoint & $1.5\times10^{-3}$ & $9.8\times10^{-3}$ & $2.2\times10^{-2}$ \\
+\bottomrule
+\end{tabular}
+\caption{RMS over 256 paths of $\ln J$ of the discrete map after 30 days
+(infinitesimal patches), $h=1$\,km. The analytic and quintic-$\psi$ fields
+agree to two digits in every entry, so they share a row. For cubic per
+component the interpolant term of \eqref{eq:lnj-split} is
+$3.7\times10^{-5}$ at every $\Delta t$; for \code{XLinear} it is
+$2\times10^{-3}$--$3\times10^{-2}$ and depends on the path.}
+\label{tab:volume}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Field & Integrator & 15\,s & 1\,min & 4\,min & 16\,min & 64\,min \\
+\midrule
+RT$_0$ (\code{CGrid\_Velocity}) & RK2 & $7.5\times10^{-4}$ & $1.1\times10^{-2}$ & $0.13$ & $0.56$ & $1.0$ \\
+ & RK4 & $4.6\times10^{-4}$ & $4.1\times10^{-3}$ & $0.032$ & $0.49$ & $0.59$ \\
+ & implicit midpoint & & & $0.079^*$ & $0.44^*$ & $2.1^*$ \\[3pt]
+quintic $\psi$ & RK4 & & & $3\times10^{-9}$ & $4.9\times10^{-8}$ & $5.0\times10^{-5}$ \\
+ & implicit midpoint & & & $3\times10^{-9}$ & $3\times10^{-9}$ & $3\times10^{-9}$ \\
+cubic per component & RK4 & & & $4.8\times10^{-5}$ & $4.8\times10^{-5}$ & $6.9\times10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\caption{RMS of $\ln(A/A_0)$ for 64 material circles of radius 250\,m after
+2 days, $h=1$\,km. $^*$Newton failed to reach its tolerance in
+0.003--0.3\,\% of particle-steps on RT$_0$ (more at larger $\Delta t$).}
+\label{tab:circles}
+\end{table}
+
+\subsubsection{Findings}
+
+First, a divergence-free interpolant with a symplectic integrator
+preserves area to round-off. On the quintic-$\psi$ field, implicit midpoint
+keeps $\ln J$ below $4\times10^{-9}$ over 30 days at every step size,
+including 64\,min, the same as on the analytic field. The material circles
+sit at the measurement floor.
+
+Second, on a divergence-free interpolant, RK2 and RK4 lose area
+through the integrator alone. Their values are identical on the analytic
+and quintic-$\psi$ fields, so the interpolant contributes nothing. RK4's
+loss is $7\times10^{-7}$ at 16\,min but $7.5\times10^{-4}$ at 64\,min; RK2's
+is $3\times10^{-3}$ at 16\,min and 16\,\% at 64\,min. Both fall faster than
+the trajectory error, at about $\Delta t^3$ for RK2 and $\Delta t^5$ for
+RK4.
+
+Third, on an interpolant that is not divergence-free, no integrator
+can do better than the interpolant term. On the cubic-per-component field
+every integrator sits at the interpolant's $3.7\times10^{-5}$ once its own
+error is smaller; implicit midpoint reaches that floor at every step size,
+RK4 up to 16\,min. On \code{XLinear} the interpolant term is
+$2\times10^{-3}$--$3\times10^{-2}$, and implicit midpoint is no better than
+RK4.
+
+Fourth, on \code{CGrid\_Velocity} the field is divergence-free, yet
+material patches lose area through the integrator, and the loss is large.
+With RK4 at 4\,min a 250\,m circle changes area by 3\,\% RMS in two days;
+with RK2, 13\,\%. The loss falls with $\Delta t$, to $4\times10^{-3}$ at
+1\,min and $5\times10^{-4}$ at 15\,s for RK4, roughly as $\Delta t^{1.5}$,
+but at every step size we tried it is ten to $10^7$ times larger than on the
+smooth fields. The cause is the discontinuity: the RK stages of particles on
+either side of a face see different tangential velocities, so the discrete
+map tears and folds the patch, which the exact flow of the same field does
+not do. A symplectic integrator does not help, because the result requires
+a smooth Hamiltonian: implicit midpoint loses as much area as RK4 or more,
+and its Newton iteration fails to reach tolerance in up to 0.3\,\% of
+particle-steps.
+
+So the two routes to lost incompressibility are distinct and both are
+measurable. With Parcels' interpolants, the interpolant route dominates on
+\code{XLinear}; on \code{CGrid\_Velocity} the interpolant is exact, and the
+loss comes from the integrator stepping across its discontinuities. A smooth
+divergence-free interpolant removes the first route; a symplectic
+integrator then removes the second.
+
+\subsubsection{Trajectory accuracy of the symplectic integrator}\label{sec:imp-accuracy}
+
+The same runs give the trajectory error $\eT$ of each integrator, which
+\eqref{eq:eT-rms} measures against the RK4 reference on each field. We split
+it into a radial part, the RMS change of distance from the eddy centre
+relative to the reference, and the remainder, which is along-track
+(Table~\ref{tab:imp-accuracy}). In this flow the radial part is the
+cross-streamline error that area loss would cause, and the along-track part
+is phase error.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{4pt}
+\begin{tabular}{llcccccc}
+\toprule
+ & & \multicolumn{3}{c}{RMS $\eT$} & \multicolumn{3}{c}{RMS radial error} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Field & Integrator & 4\,min & 16\,min & 64\,min & 4\,min & 16\,min & 64\,min \\
+\midrule
+quintic $\psi$ & RK2 & 27\,m & 424\,m & 24\,km & 0.46\,m & 29\,m & 1.8\,km \\
+ & RK4 & 0.39\,mm & 7.5\,cm & 134\,m & 6.5\,$\mu$m & 6.7\,mm & 6.8\,m \\
+ & implicit midpoint & 17\,m & 275\,m & 4.4\,km & $6\times10^{-9}$\,m & 1.5\,$\mu$m & 8.3\,$\mu$m \\[3pt]
+cubic per component & implicit midpoint & 17\,m & 275\,m & 4.4\,km & 0.18\,mm & 3.0\,mm & 4.7\,cm \\[3pt]
+\code{XLinear} & RK2 & 27\,m & 444\,m & 24\,km & 0.46\,m & 30\,m & 1.8\,km \\
+ & RK4 & 2.0\,m & 41\,m & 203\,m & 3.3\,cm & 0.95\,m & 6.9\,m \\
+ & implicit midpoint & 18\,m & 330\,m & 4.4\,km & 4.7\,cm & 2.0\,m & 3.3\,m \\[3pt]
+RT$_0$ (\code{CGrid\_Velocity}) & RK2 & 2.7\,km & 9.9\,km & 27\,km & 61\,m & 237\,m & 1.6\,km \\
+ & RK4 & 1.9\,km & 6.5\,km & 16\,km & 37\,m & 144\,m & 419\,m \\
+ & implicit midpoint & 2.8\,km & 9.5\,km & 23\,km & 60\,m & 250\,m & 1.7\,km \\
+\bottomrule
+\end{tabular}
+\caption{RMS trajectory error $\eT$ after 30 days, and its radial part, for
+the 256 particles of \S\ref{sec:experiments} at $h=1$\,km, from the runs of
+Table~\ref{tab:volume}. Each field is measured against its own RK4 reference
+at 3.75\,s; on the analytic field, measured against the exact solution, the
+values agree with the quintic-$\psi$ ones to two digits
+(\code{analyze\_volume.py}). RK2 and RK4 on cubic per component agree with quintic
+$\psi$ to two digits.}
+\label{tab:imp-accuracy}
+\end{table}
+
+First, on a smooth divergence-free field, implicit midpoint's error is
+all phase. Its radial error on quintic $\psi$ is at most 8\,$\mu$m after
+30 days at any step, while RK2's is 29\,m at 16\,min and RK4's 6.7\,mm.
+Particles stay on their streamlines and only run ahead of or behind the
+exact solution.
+
+Second, its total error is second order and close to RK2's.
+$\eT$ grows 16 times for each fourfold increase of $\Delta t$, as $p=2$
+predicts, and is about 0.65 of RK2's at 4 and 16\,min. The phase
+coefficients of Table~\ref{tab:integrators}, $\tfrac1{12}$ against
+$\tfrac16$, would give 0.5; in a sheared eddy that frozen-coefficient
+estimate is only indicative. At 64\,min, where RK2's orbits grow, it is 5 times better than
+RK2. RK4 is far more accurate at every step: 0.39\,mm against 17\,m at
+4\,min.
+
+Third, on interpolants that are not divergence-free, the radial error
+returns, set by the interpolant. On cubic per component it is 0.2\,mm to
+5\,cm, and on \code{XLinear} 5\,cm to 3\,m; on \code{XLinear} at 64\,min it
+is still half of RK4's.
+
+Fourth, on \code{CGrid\_Velocity} it brings nothing. Its errors,
+radial included, are those of RK2, as expected for a first-order problem
+in which the discontinuity dominates.
+
+For trajectory accuracy per velocity evaluation, then, implicit midpoint
+does not compete with RK4. What it buys is a qualitative property: on a
+smooth divergence-free field its error is along streamlines, not across them,
+at any step size. That matters for statistics that depend on which water
+mass a particle is in, such as dispersion, connectivity and residence times,
+more than on where along its path it is. A fourth-order symplectic method
+(two-stage Gauss) would add RK4-like phase accuracy to this property.
+
+\subsection{Interpolation error: the floor set by the interpolant}\label{sec:interp-error}
+
+Everything so far concerned $\eT$. Here we measure $\eI$, the floor of
+\eqref{eq:split}, which an exact solution makes available for this test
+flow.
+
+Table~\ref{tab:refdiff} shows how far apart the converged trajectories of
+different interpolants are. These are the RK4 references of
+\S\ref{sec:rk2rk4}, the trajectories that a refinement study on each
+interpolant converges to. Two references differ by about as much as the
+rougher one differs from the exact trajectory, because the smoother one is
+nearly exact by comparison. The errors do not add: the C-grid and bilinear
+references are 2.95\,km apart at $h=1$\,km, about the same as the C-grid
+floor alone. So at $h=1$\,km, switching from \code{CGrid\_Velocity} to
+\code{XLinear} moves the converged trajectory by about 3\,km. That is more
+than any reasonable choice of $\Delta t$ moves it (\S\ref{sec:rk2rk4}). A
+converged refinement study shows only that the integration is accurate for
+the field the interpolant defines. For the C-grid field at $h = 1$ and 2\,km
+the RMS is 2--2.5 times the median, so a minority of particles carry much of
+the error.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+ & $h=1$\,km & $h=2$\,km & $h=4$\,km \\
+\midrule
+C-grid -- bilinear   & 2950 [1210] & 6630 [3370] & 14\,600 [10\,800] \\
+C-grid -- Keys       & 2960 [1320] & 6540 [3560] & 15\,200 [11\,200] \\
+bilinear -- Keys     & 642 [549]   & 2590 [2140] & 9970 [8680] \\
+bilinear -- B-spline & 643 [550]   & 2600 [2150] & 10\,000 [8820] \\
+Keys -- B-spline     & 0.59 [0.32] & 7.6 [4.0]   & 100 [61] \\
+\midrule
+\multicolumn{4}{l}{\emph{Distance from the exact trajectory ($\eI$):}} \\
+C-grid   & 2960 & 6540 & 15\,200 \\
+bilinear & 643  & 2600 & 10\,100 \\
+Keys     & 0.62 & 8.2  & 109 \\
+B-spline & 0.04 & 0.70 & 11 \\
+\bottomrule
+\end{tabular}
+\caption{Distance in metres after 30 days between the reference trajectories
+(RK4, $\Delta t = 3.75$\,s) on different interpolated fields: RMS over the
+256 particles, with the median in brackets. Below: each reference's distance
+from the exact trajectory of the analytic eddy (RMS).}
+\label{tab:refdiff}
+\end{table}
+
+\subsubsection{Measured approximation orders}
+
+Table~\ref{tab:interp} lists the measured orders: the maximum field error over
+the eddy region, between $h = 2$ and $1$\,km (\code{interp.py},
+\code{uinterp.py}).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lllccl}
+\toprule
+Interpolant & Mesh & $k$ & $q$ & Measured $q$ & Parcels analogue \\
+\midrule
+C-grid velocity & structured & $-1$ & 1 & 1.02 & \code{CGrid\_Velocity} \\
+bilinear & structured & 0 & 2 & 1.99 & \code{XLinear} \\
+Keys bicubic & structured & 1 & 3 & 3.03 & none \\
+cubic B-spline & structured & 2 & 4 & 4.01 & none \\
+quintic B-spline & structured & 4 & 6 & 8.35$^*$ & none \\
+face-constant & unstructured & $-1$ & 1 & 1.03 & \code{UxConstantFace*} \\
+barycentric linear & unstructured & 0 & 2 & 2.11 & \code{UxLinearNode*} \\
+Clough--Tocher, SciPy gradients & unstructured & 1 & 2$^\dagger$ & 1.78 & none \\
+Clough--Tocher, least-squares gradients & unstructured & 1 & 3 & 2.96 & none \\
+\bottomrule
+\end{tabular}
+\caption{Interpolant smoothness $k$, nominal order $q$ and measured pointwise
+order. $^*$Above nominal: at 4\,km the quintic spline under-resolves the eddy
+and at 1\,km the smooth Gaussian is nearly exact; this is pre-asymptotic.
+$^\dagger$Capped by the gradient error $\varepsilon_g$,
+eq.~\eqref{eq:ct-error}.}
+\label{tab:interp}
+\end{table}
+
+The streamfunction splines of \S\ref{sec:q3} are not in this table; their
+trajectory floors are in Table~\ref{tab:q3}.
+
+\subsubsection{Which error dominates}\label{sec:dominance}
+
+Combining \eqref{eq:gronwall} with \eqref{eq:kink-global}, the total error
+behaves like
+\begin{equation}
+  |\vX(t_n) - \vY^n| \approx C_I\,h^q + C_T\,\Delta t^{\peff},
+  \label{eq:total}
+\end{equation}
+and the two terms are equal at the crossover step
+\begin{equation}
+  \Delta t^* = \left(\frac{C_I\,h^q}{C_T}\right)^{1/\peff}.
+  \label{eq:crossover}
+\end{equation}
+For $\Delta t<\Delta t^*$ the error is interpolation-dominated and refining
+$\Delta t$ buys nothing for the physical answer, even though it still changes
+$\vY^n$. For $\Delta t>\Delta t^*$ it is integration-dominated.
+
+Table~\ref{tab:dominance} gives both terms, measured separately, for the
+Gaussian eddy at $h=1$\,km after 30 days at $r_0=L$ (\code{run\_interp.py}).
+The floor is $\eI$; the other columns are $\eT$, measured against the converged
+trajectory on the same interpolated field. Bold marks the larger of $\eT$ and
+the floor.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllllllc}
+\toprule
+Interpolant & Floor $\eI$ & 10 min & 20 min & 40 min & 80 min & 160 min & $\Delta t^*$ (min) \\
+\midrule
+bilinear & \textbf{911\,m} & 2.8\,m & 25\,m & 64\,m & 170\,m & \textbf{9.7\,km} & 80--160 \\
+Keys bicubic & 0.91\,m & 0.013\,m & 0.56\,m & \textbf{5.1\,m} & \textbf{260\,m} & \textbf{9.7\,km} & 20--40 \\
+cubic B-spline & 5.6\,cm & 1.2\,cm & 1.0\,cm & \textbf{5.5\,m} & \textbf{270\,m} & \textbf{9.7\,km} & 20--40 \\
+quintic B-spline & $\sim$10\,$\mu$m & \textbf{1.2\,cm} & \textbf{1.3\,cm} & \textbf{5.5\,m} & \textbf{270\,m} & \textbf{9.7\,km} & $<10$ \\
+barycentric linear (mesh) & \textbf{577\,m} & 56\,m & 87\,m & 20\,m & 110\,m & \textbf{10\,km} & 80--160 \\
+Clough--Tocher, LSQ gradients (mesh) & 0.39\,m & 0.19\,m & 0.09\,m & \textbf{6.3\,m} & \textbf{260\,m} & \textbf{9.7\,km} & 20--40 \\
+\bottomrule
+\end{tabular}}
+\caption{Interpolation floor $\eI$ and time integration error $\eT$ by step
+size, Gaussian eddy, $h=1$\,km, 30 days, one particle at $r_0 = L$, RK4. The
+mesh rows use a jittered Delaunay triangulation. The quintic spline's floor is near the reference
+solution's own time error, so its $\Delta t^*$ values are approximate. Most of
+these steps have $C>1$ (\S\ref{sec:order-reduction}).}
+\label{tab:dominance}
+\end{table}
+
+The table supports three conclusions.
+With $C^0$ interpolants, interpolation dominates for RK4 up
+to 1--2\,h steps. The integrator choice barely matters for the physical
+answer.
+
+With smooth interpolants, the integrator matters. On the cubic
+B-spline, RK4 must take 20\,min steps to stay below the 5.6\,cm floor.
+
+Changing the interpolant moves the floor by four orders of
+magnitude on the same data (911\,m bilinear against 5.6\,cm cubic spline).
+No integrator choice comes close to that.
+
+\subsubsection{Estimating interpolation error from one realization}\label{sec:spatial-estimates}
+
+In practice we have one velocity realization at fixed resolution $h$, or an
+ensemble at the same $h$. There is no finer field to refine towards, so $\eI$
+cannot be measured directly. (The model's own discretization error is a
+separate question again; the best we can ask is how far our trajectories are
+from those of the smooth field the samples represent.) We cannot refine the
+given field, but we can coarsen it. We tested three estimators of $\eI$ that
+use only the single $h=1$\,km realization, then scored them against the exact
+trajectory (\code{run\_spatial\_estimate.py}). All trajectories use RK4 at
+$\Delta t = 60$\,s, so $\eT$ is negligible.
+
+\paragraph{Estimator A: Richardson extrapolation across nested coarsening.}
+Build coarser realizations by keeping every $r$-th node: $U_{::2,::2}$ and
+$U_{::4,::4}$ on the structured grid, or a nested maximal independent set of
+the mesh graph on the unstructured mesh (the coarsening used in algebraic
+multigrid, which keeps triangle quality and gives $r\approx2.05$ here). With
+trajectories $\vY_h$, $\vY_{rh}$, $\vY_{r^2h}$,
+\begin{equation}
+  \qobs = \frac{\log\left(|\vY_{rh} - \vY_{r^2h}| \,/\, |\vY_h - \vY_{rh}|\right)}{\log r},
+  \qquad
+  \eI(h) \approx \frac{|\vY_h - \vY_{rh}|}{r^{\qobs} - 1}.
+  \label{eq:space-richardson}
+\end{equation}
+
+\paragraph{Estimator B: bootstrap over coarse realizations.} A coarsening is
+not unique. The four offset subgrids $U_{a::2,\,b::2}$, $a,b\in\{0,1\}$, are
+four distinct $2h$ realizations of the same field; on the mesh, maximal
+independent set coarsening with different random vertex orderings gives
+distinct ones. The spread of the resulting trajectories estimates $\eI(rh)$,
+scaled to $h$ by $r^{-q}$.
+
+\paragraph{Estimator C: cross-interpolant comparison.} At the original
+resolution, compare a low-order interpolant with a much more accurate one:
+\begin{equation}
+  |\vY_h^{\text{low}} - \vY_h^{\text{high}}| = \eI^{\text{low}} + O\!\left(\eI^{\text{high}}\right).
+  \label{eq:cross}
+\end{equation}
+This needs no coarsening at all.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength\tabcolsep{4pt}
+\begin{tabular}{lcccc}
+\toprule
+Interpolant & $\qobs$ (nominal $q$) & A: Richardson & B: bootstrap & C: cross-interp. \\
+\midrule
+bilinear & 1.9--2.7 (2) & 0.80--1.22 & 0.02--0.54 & 1.00 \\
+Keys bicubic & 2.2--3.1 (3) & 1.0--1.65$^*$ & 0.34--1.6$^*$ & 1.00 \\
+cubic B-spline & 3.7--4.3 (4) & 0.68--1.20 & 0.04--0.39 & 1.00 \\
+quintic B-spline & 4.9--6.1 (6)$^\dagger$ & 0.63--0.87$^\dagger$ & 0.01--0.57 & --- \\
+barycentric linear (mesh) & 1.6--3.0 (2) & 0.85--3.2 & 0.38--1.45 & 1.00 \\
+Clough--Tocher, LSQ grad.\ (mesh) & 2.4--6.5 (3) & 0.22--4.7 & 0.50--3.3 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Ratio of estimated to true $\eI$ at $h=1$\,km for particles at
+$r_0/L = 0.5, 1, 1.5, 2$. Estimator C compares against the quintic B-spline
+(structured) or least-squares Clough--Tocher (mesh). $^*$Excluding the
+particle at $r_0 = L/2$, whose true Keys error is accidentally small (1.2\,cm,
+against 0.6--0.9\,m for the others), giving ratios of 244 (A) and 67 (B).
+$^\dagger$Excluding the particle at $r_0 = 2L$, whose true error
+($10^{-7}$\,m) is below the reference solution's own time error.}
+\label{tab:estimators}
+\end{table}
+
+The experiment supports three conclusions.
+First, Richardson extrapolation works when the coarse levels are in
+the asymptotic regime, and the observed order tells you whether they are.
+Where $\qobs$ is close to nominal (structured bilinear, cubic, quintic), the
+estimate is within about 20--40\% of the truth. Where it scatters widely
+(Clough--Tocher on the mesh, whose 20-node gradient stencil spans about
+10\,km at the $4h$ level against an eddy radius of 30\,km), the estimate is
+only good to a factor of 5. Coarsening a field that is only marginally
+resolved at $h$ will leave the asymptotic regime immediately; this is the
+expected situation for model output used near its effective resolution of a
+few grid cells.
+
+Second, the structured offset bootstrap underestimates by
+10--50$\times$, because interpolation error is mostly bias. From
+\eqref{eq:linear-error}, linear interpolation error has a fixed sign in each
+cell, $s(1-s)\ge0$, so its cell average $-\tfrac{h^2}{12}f''$ is the same on
+every offset subgrid. The trajectory accumulates that bias coherently, while
+the offsets vary only the oscillating remainder, which averages out along the
+path. A spread measures variance, not bias. On the unstructured mesh the
+bootstrap does much better (0.38--1.45 for barycentric linear). We suspect,
+but have not shown, that this is because different coarse meshes have
+differently shaped and oriented triangles, so the bias itself varies between
+realizations.
+
+Third, the cross-interpolant comparison is the most accurate and the
+cheapest, with ratios of 1.00 throughout, but it relies on the higher-order
+interpolant being much more accurate. That holds when the field is smooth at
+the grid scale, which estimator A's $\qobs$ can confirm. On an
+under-resolved field a higher-order interpolant can overshoot, and
+\eqref{eq:cross} then measures the difference between two wrong answers.
+
+A practical procedure therefore combines them: use the cross-interpolant
+comparison as the error estimate for the operational interpolant, and use
+nested coarsening to check that the field is in the asymptotic regime, so that
+the higher-order interpolant can be trusted. Avoid estimating interpolation
+error from the spread of offset-subgrid realizations.
+
+These results come from one smooth, steady eddy. Real model output adds time
+interpolation between snapshots, land boundaries where wide stencils fail, and
+scales near the grid resolution. All three will weaken the estimators, and the
+asymptotic-regime check in point~1 becomes the essential diagnostic.
+
+Even without an error estimate, some properties of $\Ih\vu$ can be checked
+directly against what the physics requires, such as $\nabla\cdot\Ih\vu$ for a
+non-divergent flow. These diagnostics are cheap and say something about the
+interpolated field that refinement studies cannot.
+
+
+% ===================================================================
+\section{Discussion and open questions}\label{sec:discussion}
+% ===================================================================
+
+\subsection{Smooth divergence-free interpolants beyond this test}
+
+The streamfunction construction of \S\ref{sec:theory-divfree} worked as
+the theory predicts, but three obstacles stand between it and general
+Parcels use. The first is dimension. In a three-dimensional model the
+horizontal velocity on a level is divergent, because the vertical velocity
+carries the rest of the continuity balance, so no two-dimensional
+streamfunction exists per level. The analogue is a vector potential,
+$\vu = \nabla\times\mathbf{A}$, which is determined only up to a gauge.
+\citet{FinnChacon2005} showed that tricubic splines can make a gridded
+three-dimensional field solenoidal everywhere, and \citet{RavuEtAl2016}
+constructed analytically divergence-free velocity fields from grid-based
+data, so the three-dimensional problem has known starting points. The
+two-dimensional construction applies directly to depth-integrated and
+genuinely two-dimensional flows.
+
+The second obstacle is that the reconstruction is global.
+Eq.~\eqref{eq:psi-rebuild} sums fluxes across the domain, and the spline
+coefficients come from a linear solve along each grid line. Both sit
+awkwardly with data that Parcels loads lazily in chunks. The third is
+boundaries, which we did not test. $\psi$ is constant along each coast, which
+is exactly the no-normal-flow condition, but a spline stencil that reaches
+across land needs care, and each island carries its own constant value of
+$\psi$.
+
+\subsection{Symplectic integration in practice}
+
+Implicit midpoint needed about 3 Newton iterations per step. With a
+finite-difference Jacobian that is about 16 velocity evaluations per step,
+against 4 for RK4, and it ran about 2.8 times slower than RK4 at the same
+$\Delta t$. It is only second order. It holds area exactly, but its phase
+error is comparable to RK2's, and its trajectory error is about 0.65 of
+RK2's and $4\times10^4$ times RK4's at 4\,min (\S\ref{sec:imp-accuracy}). The
+two-stage Gauss method is symplectic and fourth order
+\citep{HairerLubichWanner2006}, and its phase coefficient is six times
+smaller than RK4's (Table~\ref{tab:integrators}), so it would combine exact
+area preservation with RK4-like accuracy; we have not tested it. In three
+dimensions no Runge--Kutta method preserves volume for every divergence-free
+field \citep{HairerLubichWanner2006}. Volume-preserving schemes there are
+built instead by splitting the field into area-preserving two-dimensional
+pieces \citep{FengShang1995}, which is the route \citet{FinnChacon2005}
+took for fields given on a grid.
+
+\begin{thebibliography}{99}
+\bibitem[Arakawa and Lamb(1977)]{ArakawaLamb1977}
+A.~Arakawa and V.~R. Lamb.
+\newblock Computational design of the basic dynamical processes of the UCLA
+  general circulation model.
+\newblock \emph{Methods in Computational Physics}, 17:173--265, 1977.
+\newblock \doi{10.1016/B978-0-12-460817-7.50009-4}.
+
+\bibitem[Arnold et al.(2006)]{ArnoldFalkWinther2006}
+D.~N. Arnold, R.~S. Falk, and R.~Winther.
+\newblock Finite element exterior calculus, homological techniques, and
+  applications.
+\newblock \emph{Acta Numerica}, 15:1--155, 2006.
+\newblock \doi{10.1017/S0962492906210018}.
+
+\bibitem[Blanke and Raynaud(1997)]{BlankeRaynaud1997}
+B.~Blanke and S.~Raynaud.
+\newblock Kinematics of the Pacific Equatorial Undercurrent: an Eulerian and
+  Lagrangian approach from GCM results.
+\newblock \emph{Journal of Physical Oceanography}, 27:1038--1053, 1997.
+\newblock \doi{10.1175/1520-0485(1997)027<1038:KOTPEU>2.0.CO;2}.
+
+\bibitem[Boffi et al.(2013)]{BoffiBrezziFortin2013}
+D.~Boffi, F.~Brezzi, and M.~Fortin.
+\newblock \emph{Mixed Finite Element Methods and Applications}, volume~44 of
+  \emph{Springer Series in Computational Mathematics}.
+\newblock Springer, 2013.
+\newblock \doi{10.1007/978-3-642-36519-5}.
+
+\bibitem[Ciarlet(2002)]{Ciarlet2002}
+P.~G. Ciarlet.
+\newblock \emph{The Finite Element Method for Elliptic Problems}, volume~40 of
+  \emph{Classics in Applied Mathematics}.
+\newblock SIAM, 2002.
+\newblock \doi{10.1137/1.9780898719208}.
+
+\bibitem[Clough and Tocher(1965)]{CloughTocher1965}
+R.~W. Clough and J.~L. Tocher.
+\newblock Finite element stiffness matrices for analysis of plate bending.
+\newblock In \emph{Proceedings of the Conference on Matrix Methods in
+  Structural Mechanics}, Wright-Patterson Air Force Base, Ohio, 1965.
+
+\bibitem[Cooper(1987)]{Cooper1987}
+G.~J. Cooper.
+\newblock Stability of Runge--Kutta methods for trajectory problems.
+\newblock \emph{IMA Journal of Numerical Analysis}, 7:1--13, 1987.
+\newblock \doi{10.1093/imanum/7.1.1}.
+
+\bibitem[de~Boor(1978)]{deBoor1978}
+C.~de~Boor.
+\newblock \emph{A Practical Guide to Splines}, volume~27 of \emph{Applied
+  Mathematical Sciences}.
+\newblock Springer, 1978.
+\newblock \doi{10.1007/978-1-4612-6333-3}.
+
+\bibitem[Delandmeter and van Sebille(2019)]{DelandmeterVanSebille2019}
+P.~Delandmeter and E.~van Sebille.
+\newblock The Parcels v2.0 Lagrangian framework: new field interpolation
+  schemes.
+\newblock \emph{Geoscientific Model Development}, 12:3571--3584, 2019.
+\newblock \doi{10.5194/gmd-12-3571-2019}.
+
+\bibitem[D{\"o}{\"o}s et al.(2017)]{DoosJonssonKjellsson2017}
+K.~D{\"o}{\"o}s, B.~J{\"o}nsson, and J.~Kjellsson.
+\newblock Evaluation of oceanic and atmospheric trajectory schemes in the
+  TRACMASS trajectory model v6.0.
+\newblock \emph{Geoscientific Model Development}, 10:1733--1749, 2017.
+\newblock \doi{10.5194/gmd-10-1733-2017}.
+
+\bibitem[Feng and Shang(1995)]{FengShang1995}
+K.~Feng and Z.-J. Shang.
+\newblock Volume-preserving algorithms for source-free dynamical systems.
+\newblock \emph{Numerische Mathematik}, 71:451--463, 1995.
+\newblock \doi{10.1007/s002110050153}.
+
+\bibitem[Finn and Chac{\'o}n(2005)]{FinnChacon2005}
+J.~M. Finn and L.~Chac{\'o}n.
+\newblock Volume preserving integrators for solenoidal fields on a grid.
+\newblock \emph{Physics of Plasmas}, 12:054503, 2005.
+\newblock \doi{10.1063/1.1889156}.
+
+\bibitem[Hairer et al.(1993)]{HairerNorsettWanner1993}
+E.~Hairer, S.~P. N{\o}rsett, and G.~Wanner.
+\newblock \emph{Solving Ordinary Differential Equations I: Nonstiff Problems}.
+\newblock Springer, 2nd edition, 1993.
+\newblock \doi{10.1007/978-3-540-78862-1}.
+
+\bibitem[Hairer et al.(2006)]{HairerLubichWanner2006}
+E.~Hairer, C.~Lubich, and G.~Wanner.
+\newblock \emph{Geometric Numerical Integration: Structure-Preserving
+  Algorithms for Ordinary Differential Equations}.
+\newblock Springer, 2nd edition, 2006.
+\newblock \doi{10.1007/3-540-30666-8}.
+
+\bibitem[Hairer and Wanner(1996)]{HairerWanner1996}
+E.~Hairer and G.~Wanner.
+\newblock \emph{Solving Ordinary Differential Equations II: Stiff and
+  Differential-Algebraic Problems}.
+\newblock Springer, 2nd edition, 1996.
+\newblock \doi{10.1007/978-3-642-05221-7}.
+
+\bibitem[Hall and Meyer(1976)]{HallMeyer1976}
+C.~A. Hall and W.~W. Meyer.
+\newblock Optimal error bounds for cubic spline interpolation.
+\newblock \emph{Journal of Approximation Theory}, 16:105--122, 1976.
+\newblock \doi{10.1016/0021-9045(76)90040-X}.
+
+\bibitem[Keys(1981)]{Keys1981}
+R.~Keys.
+\newblock Cubic convolution interpolation for digital image processing.
+\newblock \emph{IEEE Transactions on Acoustics, Speech, and Signal Processing},
+  29:1153--1160, 1981.
+\newblock \doi{10.1109/TASSP.1981.1163711}.
+
+\bibitem[Lange and van Sebille(2017)]{LangeVanSebille2017}
+M.~Lange and E.~van Sebille.
+\newblock Parcels v0.9: prototyping a Lagrangian ocean analysis framework for
+  the petascale age.
+\newblock \emph{Geoscientific Model Development}, 10:4175--4186, 2017.
+\newblock \doi{10.5194/gmd-10-4175-2017}.
+
+\bibitem[McNally(2011)]{McNally2011}
+C.~P. McNally.
+\newblock Divergence-free interpolation of vector fields from point
+  values---exact $\nabla\cdot\mathbf{B}=0$ in numerical simulations.
+\newblock \emph{Monthly Notices of the Royal Astronomical Society: Letters},
+  413:L76--L80, 2011.
+\newblock \doi{10.1111/j.1745-3933.2011.01037.x}.
+
+\bibitem[Okubo(1970)]{Okubo1970}
+A.~Okubo.
+\newblock Horizontal dispersion of floatable particles in the vicinity of
+  velocity singularities such as convergences.
+\newblock \emph{Deep-Sea Research}, 17:445--454, 1970.
+\newblock \doi{10.1016/0011-7471(70)90059-8}.
+
+\bibitem[Qin et al.(2014)]{QinVanSebilleSenGupta2014}
+X.~Qin, E.~van Sebille, and A.~Sen~Gupta.
+\newblock Quantification of errors induced by temporal resolution on
+  Lagrangian particles in an eddy-resolving model.
+\newblock \emph{Ocean Modelling}, 76:20--30, 2014.
+\newblock \doi{10.1016/j.ocemod.2014.02.002}.
+
+\bibitem[Raviart and Thomas(1977)]{RaviartThomas1977}
+P.-A. Raviart and J.-M. Thomas.
+\newblock A mixed finite element method for 2nd order elliptic problems.
+\newblock In \emph{Mathematical Aspects of Finite Element Methods}, volume 606
+  of \emph{Lecture Notes in Mathematics}, pages 292--315. Springer, 1977.
+\newblock \doi{10.1007/BFb0064470}.
+
+\bibitem[Ravu et al.(2016)]{RavuEtAl2016}
+B.~Ravu, M.~Rudman, G.~Metcalfe, D.~R. Lester, and D.~V. Khakhar.
+\newblock Creating analytically divergence-free velocity fields from
+  grid-based data.
+\newblock \emph{Journal of Computational Physics}, 323:75--94, 2016.
+\newblock \doi{10.1016/j.jcp.2016.07.018}.
+
+\bibitem[Sanz-Serna(1988)]{SanzSerna1988}
+J.~M. Sanz-Serna.
+\newblock Runge--Kutta schemes for Hamiltonian systems.
+\newblock \emph{BIT}, 28:877--883, 1988.
+\newblock \doi{10.1007/BF01954907}.
+
+\bibitem[Shadden et al.(2005)]{ShaddenLekienMarsden2005}
+S.~C. Shadden, F.~Lekien, and J.~E. Marsden.
+\newblock Definition and properties of Lagrangian coherent structures from
+  finite-time Lyapunov exponents in two-dimensional aperiodic flows.
+\newblock \emph{Physica D}, 212:271--304, 2005.
+\newblock \doi{10.1016/j.physd.2005.10.007}.
+
+\bibitem[van Sebille et al.(2018)]{vanSebille2018}
+E.~van Sebille, S.~M. Griffies, R.~Abernathey, T.~P. Adams, P.~Berloff, et~al.
+\newblock Lagrangian ocean analysis: fundamentals and practices.
+\newblock \emph{Ocean Modelling}, 121:49--75, 2018.
+\newblock \doi{10.1016/j.ocemod.2017.11.008}.
+
+\bibitem[Weiss(1991)]{Weiss1991}
+J.~Weiss.
+\newblock The dynamics of enstrophy transfer in two-dimensional
+  hydrodynamics.
+\newblock \emph{Physica D}, 48:273--294, 1991.
+\newblock \doi{10.1016/0167-2789(91)90088-Q}.
+\end{thebibliography}
+
+\end{document}
